@@ -1701,9 +1701,9 @@ async function llmGate(
       if (tgReady() && Date.now() - lastLlmDeadAlertAt >= LLM_DEAD_ALERT_MS) {
         lastLlmDeadAlertAt = Date.now();
         void tgSendMessage(
-          `🛑 <b>LLM pool unreachable</b> — fail-closed đang chặn MỌI lệnh mới (mới nhất: ${row.symbol} ${row.interval}).\n` +
-            `Bot vẫn scan/train bình thường nhưng không vào lệnh nào cho đến khi LLM sống lại.\n` +
-            `Kiểm tra: service llama/pool trên máy, hoặc LLM_URL/cfg.llmUrl ở panel /ai (badge LLM).`,
+          `🛑 <b>LLM pool unreachable</b> — fail-closed is blocking ALL new entries (latest: ${row.symbol} ${row.interval}).\n` +
+            `The bot keeps scanning/training normally but opens no trades until the LLM is back.\n` +
+            `Check: the llama/pool service on this machine, or LLM_URL / cfg.llmUrl in the /ai panel (LLM badge).`,
           "HTML",
         ).catch(() => {});
       }
@@ -2799,7 +2799,7 @@ async function watcherTick(): Promise<void> {
       if (touchedRow) {
         attemptedScanPriceCombos.add(`${touchedRow.symbol}|${touchedRow.interval}`);
         void requestCycleTick(true).catch((e) =>
-          console.error(`[engine] scan-price entry cycle failed: ${e instanceof Error ? e.message : e}`),
+          console.error(`[engine] scan-price entry cycle failed: ${e instanceof Error ? e.stack ?? e.message : e}`),
         );
       }
     }

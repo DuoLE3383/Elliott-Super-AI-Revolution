@@ -1,43 +1,120 @@
 "use client";
+
 import { useEffect, useState } from "react";
-export function SessionForecast(props: any) {
-  const snap = props.snap ?? null;
-  const fc = props.data ?? snap?.forecast ?? null;
-  const [verdict, setVerdict] = useState<any>(null);
+import type { SessionVerdict } from "@/lib/session-forecast";
+
+type LoadState = "loading" | "live" | "empty" | "error" | "stale";
+
+const CALL_TONE: Record<SessionVerdict["call"], string> = {
+  BULL: "border-emerald-400/40 bg-emerald-400/10 text-emerald-300",
+  BEAR: "border-red-400/40 bg-red-400/10 text-red-300",
+  NEUTRAL: "border-amber-400/40 bg-amber-400/10 text-amber-300",
+};
+
+export function SessionForecast() {
+  const [verdict, setVerdict] = useState<SessionVerdict | null>(null);
+  const [loadState, setLoadState] = useState<LoadState>("loading");
+
   useEffect(() => {
-    let dead = false;
-    fetch("/api/view", { cache: "no-store" }).then((r) => r.json()).catch(() => null).then((j: any) => {
-      if (dead || !j) return;
-      const d = j.data ?? j;
-      const v = d.sessionVerdict ?? d.session ?? d.verdict ?? null;
-      if (v) setVerdict(v);
-    });
-    return () => { dead = true; };
+    let active = true;
+
+    const refresh = async () => {
+      try {
+        const response = await fetch("/api/view?forecastOnly=1", { cache: "no-store" });
+        if (!response.ok) throw new Error(`Session forecast request failed (${response.status})`);
+        const payload = (await response.json()) as { forecast: SessionVerdict | null };
+        if (!active) return;
+        setVerdict(payload.forecast);
+        setLoadState(payload.forecast ? "live" : "empty");
+      } catch {
+        if (active) setLoadState((current) => current === "live" || current === "stale" ? "stale" : "error");
+      }
+    };
+
+    void refresh();
+    const timer = setInterval(() => void refresh(), 60_000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
   }, []);
-  const score = verdict?.score ?? verdict?.composite ?? null;
-  const label = verdict?.verdict ?? verdict?.label ?? verdict?.bias ?? (fc ? "LIVE" : "LOADING");
-  const factors: any[] = Array.isArray(verdict?.factors) ? verdict.factors : Array.isArray(verdict?.detail) ? verdict.detail : [];
+
+  const factors = verdict
+    ? [...verdict.factors]
+      .sort((a, b) => Math.abs((b.lean ?? 0) * b.weight) - Math.abs((a.lean ?? 0) * a.weight))
+      .slice(0, 8)
+    : [];
+
   return (
-    <div className="desk-scroll flex min-h-0 flex-1 flex-col overflow-y-auto rounded-md border border-white/10 bg-black/40 p-2 text- leading-">
-      <div className="flex items-center justify-between"><span>SESSION FORECAST</span><span className="text-[8.5px] text-[8.5px]zinc-500">{fc ? "LIVE" : "LOADING"}</span></div>
-      <div className="mt-1.5 flex items-center gap-2"><span className="rounded-full border border-white/20 bg-white/5 px-2 py-0.5 text-[8.5px] text-[8.5px]zinc-200">{String(label)}</span><span className="text-[8.5px] text-[8.5px]zinc-300">{score !== null && score !== undefined ? "score " + String(score) : ""} {verdict?.edge !== undefined && verdict?.edge !== null ? "edge " + String(verdict.edge) : ""}</span></div>
-      {fc ? (
-        <div className="mt-1.5 space-y- text-[8.5px] text-[8.5px]zinc-300">
-          <div className="flex justify-between"><span>Coverage</span><span>{Number(fc.coveragePct ?? 0).toFixed(1)} pct · {fc.coverageN ?? 0}/{fc.coverageTotal ?? 0}</span></div>
-          <div className="flex justify-between"><span>Open now</span><span>{Array.isArray(fc.openNow) && fc.openNow.length ? fc.openNow.join("+") : "—"}</span></div>
-          <div className="flex justify-between"><span>Next session</span><span>{fc.nextName ?? "—"} in {fc.nextInMin ?? 0}m</span></div>
-        </div>
-      ) : null}
-      {factors.length ? (
-        <div className="mt-1.5 space-y- text-[8.5px] text-[8.5px]zinc-400">
-          {factors.slice(0, 10).map((f: any, i: number) => (
-            <div key={i} className="flex justify-between gap-2"><span className="truncate">{String(f.name ?? f.k ?? f.label ?? "factor")}</span><span className="shrink-0">{String(f.value ?? f.v ?? f.score ?? "")}</span></div>
-          ))}
-        </div>
-      ) : (
-        <div className="mt-1.5 text-[8.5px][8.5px] text-[8.5px]zinc-500">{verdict ? String(verdict.reason ?? verdict.note ?? "") : "Dang doc verdict that tu /api/view, khong dung so cung."}</div>
-      )}
-      <div className="mt-1.5 text-[8.5px][8.5px] text-[8.5px]zinc-500">Composite tu verdict that, khong phai so cung -51.</div>
-    </div>
+    <section
+      aria-label="Session forecast"
+      className="flex min-h-[150px] min-w-0 flex-1 flex-col overflow-hidden rounded-md border border-white/10 bg-black/40"
+    >
+      <header className="flex shrink-0 items-center justify-between border-b border-white/10 px-2.5 py-1.5">
+        <span className="text-[10px] tracking-[0.14em] text-zinc-300">SESSION FORECAST</span>
+        <span className={`flex items-center gap-1 text-[8px] tracking-[0.12em] ${
+          loadState === "live" ? "text-emerald-400" : loadState === "error" ? "text-red-400" : loadState === "stale" ? "text-amber-400" : "text-zinc-500"
+        }`}>
+          {loadState === "live" ? <span className="h-1 w-1 rounded-full bg-emerald-400" /> : null}
+          {loadState === "live" ? "SERVER" : loadState === "loading" ? "LOADING" : loadState === "empty" ? "NO DATA" : loadState === "stale" ? "STALE" : "ERROR"}
+        </span>
+      </header>
+
+      <div className="desk-scroll min-h-0 flex-1 overflow-y-auto px-2.5 py-2">
+        {verdict ? (
+          <>
+            <div className="flex items-center justify-between gap-2">
+              <span className={`rounded border px-2 py-1 text-[12px] font-bold tracking-wider ${CALL_TONE[verdict.call]}`}>
+                {verdict.call}
+              </span>
+              <span className="text-right text-[10px] tabular-nums text-zinc-300">
+                score {verdict.score.toFixed(1)} / 100
+                <span className="ml-1.5 text-zinc-500">conf. {verdict.confidence.toFixed(0)}%</span>
+              </span>
+            </div>
+
+            <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10px] text-zinc-400">
+              <span>Band ±{verdict.band}</span>
+              <span>
+                {verdict.targetSession
+                  ? `${verdict.targetSession} ${verdict.opensInMin == null ? "" : `· ${verdict.opensInMin}m`}`
+                  : "No upcoming session"}
+              </span>
+            </div>
+
+            <div className="mt-2 border-t border-white/10 pt-1">
+              <div className="mb-1 text-[9px] tracking-[0.14em] text-zinc-600">TOP FACTORS</div>
+              {factors.map((factor) => (
+                <div key={factor.key} className="flex items-start justify-between gap-2 border-t border-white/[0.04] py-1">
+                  <div className="min-w-0">
+                    <div className="truncate text-[10px] text-zinc-300" title={factor.text}>
+                      {factor.key} · {factor.text}
+                    </div>
+                    <div className="text-[9px] text-zinc-600">weight {factor.weight.toFixed(1)}</div>
+                  </div>
+                  <span className={`shrink-0 text-[10px] font-bold tabular-nums ${
+                    factor.lean == null ? "text-zinc-600" : factor.lean >= 0 ? "text-emerald-400" : "text-red-400"
+                  }`}>
+                    {factor.lean == null ? "—" : `${factor.lean >= 0 ? "+" : ""}${factor.lean.toFixed(2)}`}
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-1 border-t border-white/10 pt-1 text-[9px] text-zinc-600">
+              Context only · not an entry signal
+            </div>
+          </>
+        ) : (
+          <p role="status" className="text-[10px] leading-relaxed text-zinc-400">
+            {loadState === "loading"
+              ? "Loading server session verdict…"
+              : loadState === "error"
+                ? "Could not load the server forecast. It will retry automatically."
+                : "No server verdict is available yet."}
+          </p>
+        )}
+      </div>
+    </section>
   );
 }

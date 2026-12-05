@@ -9,13 +9,14 @@
 //                  autodev.ts / instrumentation.ts / .env / deploy / prisma
 //   • caps       — ≤6 edits per run, ≤400 changed lines, patch must apply
 //                  cleanly (search snippet must match exactly once)
-//   • verify     — build + full test suite MUST pass, else the tree is reset
-//   • risk gate  — risk:"high" proposals are never applied, only announced
+//   • verify     — build + full test suite MUST pass, else proposed files restore
+//   • proposal gate — every non-empty patch must pass the path, size, build,
+//                     and test gates before it can be committed or deployed
 //   • rate limit — ≤3 verified cycles/day, ≥AUTO_DEV_INTERVAL_MIN between runs
 //   • kill switch— pval AUTO_DEV=0 or env AUTO_DEV=0 disables everything
 import { spawn as spawnProc, execFile } from "child_process";
 import { createHash } from "crypto";
-import { existsSync, readFileSync, writeFileSync } from "fs";
+import { accessSync, constants as fsConstants, existsSync, readFileSync, writeFileSync } from "fs";
 import path from "path";
 import { promisify } from "util";
 import { dataFile } from "./data-dir";
@@ -41,6 +42,13 @@ export interface AutodevBug {
   source?: "auto" | "manual";
 }
 
+export function reopenBugOnRecurrence(bug: AutodevBug): boolean {
+  if (bug.status !== "fixed" && bug.status !== "ignored") return false;
+  bug.status = "new";
+  bug.attempts = 0;
+  return true;
+}
+
 /** Stable signature for dedupe: title + first stack frame of own code. */
 export function bugSigOf(text: string): string {
   const lines = text.split("\n");
@@ -57,17 +65,56 @@ export function bugTitleOf(text: string): string {
 }
 
 /** Extract repo-relative source files mentioned in an error stack. */
-export function parseStackFiles(text: string, repoRoot: string): string[] {
-  const out: string[] = [];
-  const re = /(?:\(\/|\s\/|\()(?:[\w.\-/]+\/)*([\w.\-/]+\.tsx?):\d+/g;
+export interface AutodevStackFrame {
+  path: string;
+  line: number;
+}
+
+export function parseStackFrames(text: string, repoRoot: string): AutodevStackFrame[] {
+  const out: AutodevStackFrame[] = [];
+  const re = /(?:\(|\s)(\/[^()\s]+?\.tsx?):(\d+):\d+/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(text)) !== null) {
-    const abs = m[0].replace(/^[(\s]/, "").replace(/:\d+$/, "").replace(/^\//, "/");
-    const rel = path.relative(repoRoot, abs).replace(/\\/g, "/");
-    if (rel.startsWith("src/") && !out.includes(rel)) out.push(rel);
-    if (out.length >= 4) break;
+    const rel = path.relative(repoRoot, m[1]).replace(/\\/g, "/");
+    const line = Number(m[2]);
+    if (rel.startsWith("src/") && !out.some((frame) => frame.path === rel && frame.line === line)) {
+      out.push({ path: rel, line });
+    }
+    if (out.length >= 8) break;
   }
   return out;
+}
+
+export function parseStackFiles(text: string, repoRoot: string): string[] {
+  return [...new Set(parseStackFrames(text, repoRoot).map((frame) => frame.path))].slice(0, 4);
+}
+
+export function sourceContext(content: string, lineNumbers: number[], maxLines = 300): string {
+  const lines = content.split("\n");
+  if (lineNumbers.length === 0) return lines.slice(0, maxLines).join("\n");
+
+  const ranges = lineNumbers
+    .map((line) => [Math.max(1, line - 40), Math.min(lines.length, line + 60)] as [number, number])
+    .sort((a, b) => a[0] - b[0]);
+  const merged: [number, number][] = [];
+  for (const range of ranges) {
+    const last = merged[merged.length - 1];
+    if (last && range[0] <= last[1] + 1) last[1] = Math.max(last[1], range[1]);
+    else merged.push(range);
+  }
+
+  let remaining = maxLines;
+  const chunks: string[] = [];
+  for (const [start, end] of merged) {
+    if (remaining <= 0) break;
+    const count = Math.min(end - start + 1, remaining);
+    remaining -= count;
+    chunks.push(
+      `── lines ${start}-${start + count - 1} ──\n` +
+      lines.slice(start - 1, start - 1 + count).map((line, i) => `${start + i}: ${line}`).join("\n"),
+    );
+  }
+  return chunks.join("\n");
 }
 
 export interface AutodevEdit {
@@ -108,7 +155,6 @@ export function validateProposal(
   maxAddedLines = 400,
 ): { ok: boolean; errors: string[] } {
   const errors: string[] = [];
-  if (!["low", "medium"].includes(proposal.risk)) errors.push(`risk "${proposal.risk}" is not auto-appliable`);
   const edits = Array.isArray(proposal.edits) ? proposal.edits : [];
   if (edits.length === 0) errors.push("no edits");
   if (edits.length > maxEdits) errors.push(`${edits.length} edits > cap ${maxEdits}`);
@@ -278,7 +324,7 @@ function captureText(text: string): void {
   if (existing) {
     existing.count++;
     existing.lastAt = now;
-    if (existing.status === "fixed") { existing.status = "new"; existing.attempts = 0; } // regression after fix → debug again
+    if (reopenBugOnRecurrence(existing)) scheduleSoon();
     if (existing.count === 3) scheduleSoon(); // repeated error → look at it soon
   } else {
     state.bugs.unshift({ sig, title, sample: text.slice(0, 1200), count: 1, firstAt: now, lastAt: now, status: "new", attempts: 0 });
@@ -300,7 +346,7 @@ function setNextRunAt(v: number): void { g.__elliottAutodevNextRunAt = v; }
 function isRunning(): boolean { return g.__elliottAutodevRunning === true; }
 
 function autodevEnabled(): boolean {
-  const envOff = /^(0|false|off)$/i.test(process.env.AUTO_DEV ?? "");
+  const envOff = !/^(1|true|on)$/i.test(process.env.AUTO_DEV ?? ""); // mac dinh TAT
   if (envOff) return false;
   return !/^(0|false|off)$/i.test(String(pval("AUTO_DEV", "1")));
 }
@@ -458,11 +504,15 @@ async function repoHygiene(repoRoot: string): Promise<boolean> {
   try { await git(repoRoot, ["fetch", "origin", "main"], 60_000); } catch { return false; }
   const dirty = (await git(repoRoot, ["status", "--porcelain"])).trim();
   if (dirty) {
-    await git(repoRoot, ["reset", "--hard", "origin/main"]);
-    await git(repoRoot, ["clean", "-fd"]);
-    console.log("[autodev] working tree was dirty — reset to origin/main");
+    console.warn("[autodev] working tree is dirty — refusing to modify or reset it");
+    return false;
   }
-  await git(repoRoot, ["reset", "--hard", "origin/main"]).catch(() => {});
+  const head = (await git(repoRoot, ["rev-parse", "HEAD"])).trim();
+  const upstream = (await git(repoRoot, ["rev-parse", "origin/main"])).trim();
+  if (head !== upstream) {
+    console.warn("[autodev] HEAD differs from origin/main — refusing to overwrite local commits");
+    return false;
+  }
   return true;
 }
 
@@ -490,7 +540,8 @@ const AUTO_DEV_SCHEMA = {
 const SYSTEM_PROMPT = [
   "You are AUTO-DEV, the self-repair engineer of Elliott — a Next.js 16 + Prisma/SQLite crypto paper-trading bot (Binance/Bybit data, Telegram alerts).",
   "You get ONE runtime error with its stack and the relevant source files. Produce a MINIMAL surgical fix.",
-  "Rules: never change trading money math semantics (staking, pnl, liquidation) — if the fix requires that, set risk:'high' and leave edits empty.",
+  "Rules: never change trading money math semantics (staking, pnl, liquidation), environment files, deployment, or Prisma schema; if a fix requires that, leave edits empty and explain why.",
+  "Risk is informational; a non-empty patch is auto-applied only after path/size validation and the full build + test gate pass. Do not use risk:'high' as a substitute for evidence.",
   "Each edit must be a search/replace pair where `search` is an EXACT snippet that occurs EXACTLY ONCE in the file.",
   "Keep the total patch under 80 changed lines. English comments only, match the existing code style.",
   "Respond with ONLY one JSON object matching the given schema: {analysis, risk:'low'|'medium'|'high', bump:'patch'|'minor', releaseNote, edits:[{path, search, replace}]}.",
@@ -501,9 +552,28 @@ function buildUserPrompt(bug: AutodevBug, files: { path: string; content: string
   const fileBlocks = files
     .map((f) => `───── ${f.path} ─────\n${f.content}`)
     .join("\n\n");
+  const dbUrl = process.env.DATABASE_URL;
+  let runtimeDbCheck = "DATABASE_URL is unset in this server process.";
+  if (dbUrl?.startsWith("file:")) {
+    const rawPath = dbUrl.slice(5).split("?")[0];
+    if (!rawPath || rawPath === ":memory:") {
+      runtimeDbCheck = "DATABASE_URL is configured as a SQLite in-memory URL.";
+    } else {
+      const dbPath = path.isAbsolute(rawPath) ? rawPath : path.resolve(process.cwd(), rawPath);
+      let parentWritable = false;
+      try { accessSync(path.dirname(dbPath), fsConstants.W_OK); parentWritable = true; } catch { /* diagnostic only */ }
+      runtimeDbCheck =
+        `DATABASE_URL is configured as a SQLite file URL; target exists: ${existsSync(dbPath) ? "yes" : "no"}; ` +
+        `parent directory writable: ${parentWritable ? "yes" : "no"}.`;
+    }
+  } else if (dbUrl) {
+    runtimeDbCheck = "DATABASE_URL is set but is not a SQLite file URL.";
+  }
   return [
     `RUNTIME ERROR (seen ${bug.count}x, last ${new Date(bug.lastAt).toISOString()}):`,
     bug.sample,
+    "",
+    `RUNTIME DATABASE CHECK (same Node process; do not infer beyond these facts):\n${runtimeDbCheck}`,
     "",
     `RECENT COMMITS:\n${recentCommits}`,
     "",
@@ -557,16 +627,19 @@ async function verify(repoRoot: string): Promise<{ ok: boolean; log: string }> {
 async function runCycle(repoRoot: string, bug: AutodevBug): Promise<boolean> {
   console.log(`[autodev] cycle start — bug: ${bug.title} (x${bug.count})`);
   if (!(await repoHygiene(repoRoot))) {
-    console.warn("[autodev] git fetch origin failed (no PAT?) — skip this cycle");
+    console.warn("[autodev] repository is not clean and synced with origin/main, or git fetch failed — skip this cycle");
     return false;
   }
   // context: files from stack + recent commits
-  const stackFiles = parseStackFiles(bug.sample, repoRoot).filter((f) => pathAllowed(f) && existsSync(path.join(repoRoot, f)));
+  const stackFrames = parseStackFrames(bug.sample, repoRoot);
+  const stackFiles = stackFrames.map((frame) => frame.path)
+    .filter((f, i, all) => all.indexOf(f) === i && pathAllowed(f) && existsSync(path.join(repoRoot, f)));
   const fallback = ["src/lib/engine.ts", "src/lib/autotrade.ts", "src/lib/llm.ts"].filter((f) => existsSync(path.join(repoRoot, f)));
   const rels = (stackFiles.length ? stackFiles : fallback).slice(0, 3);
   const files = rels.map((rel) => {
-    const raw = readFileSync(path.join(repoRoot, rel), "utf8").split("\n");
-    return { path: rel, content: raw.slice(0, 300).join("\n") };
+    const raw = readFileSync(path.join(repoRoot, rel), "utf8");
+    const lines = stackFrames.filter((frame) => frame.path === rel).map((frame) => frame.line);
+    return { path: rel, content: sourceContext(raw, lines) };
   });
   const recentCommits = await git(repoRoot, ["log", "--oneline", "-5"]).catch(() => "");
 
@@ -577,8 +650,8 @@ async function runCycle(repoRoot: string, bug: AutodevBug): Promise<boolean> {
   const proposal = await proposePatch(bug, files, recentCommits);
   if (!proposal) { console.warn("[autodev] no usable proposal — bug stays queued"); return false; }
 
-  if (proposal.risk === "high" || proposal.edits.length === 0) {
-    tg(`⚠️ <b>AUTO-DEV proposal needs human review</b>\n🐞 ${bug.title}\n🧠 ${proposal.analysis.slice(0, 300)}\n(risk=${proposal.risk} — not auto-applied)`);
+  if (proposal.edits.length === 0) {
+    tg(`⚠️ <b>AUTO-DEV could not produce a code patch</b>\n🐞 ${bug.title}\n🧠 ${proposal.analysis.slice(0, 300)}\n(risk=${proposal.risk} — no edits to validate or apply)`);
     bug.status = "ignored";
     saveState();
     return false;
@@ -596,13 +669,18 @@ async function runCycle(repoRoot: string, bug: AutodevBug): Promise<boolean> {
   }
 
   const prevVersion = (JSON.parse(readFileSync(path.join(repoRoot, "package.json"), "utf8")) as { version: string }).version;
+  const originals = new Map(
+    proposal.edits.map((edit) => {
+      const rel = String(edit.path).replace(/^\//, "");
+      return [rel, readFileSync(path.join(repoRoot, rel), "utf8")] as const;
+    }),
+  );
   const touched = applyEdits(proposal, repoRoot);
   console.log(`[autodev] applied ${touched.length} file(s) — verifying (build + tests)…`);
   const v = await verify(repoRoot);
   if (!v.ok) {
-    await git(repoRoot, ["reset", "--hard", "origin/main"]).catch(() => {});
-    await git(repoRoot, ["clean", "-fd"]).catch(() => {});
-    console.error(`[autodev] verification FAILED — tree reset. Log tail:\n${v.log.slice(-600)}`);
+    for (const [rel, content] of originals) writeFileSync(path.join(repoRoot, rel), content, "utf8");
+    console.error(`[autodev] verification FAILED — proposed files restored. Log tail:\n${v.log.slice(-600)}`);
     if (bug.attempts >= MAX_ATTEMPTS_PER_BUG) {
       tg(`🧪 <b>AUTO-DEV verification failed twice</b> — gave up on 🐞 ${bug.title}`);
       bug.status = "ignored";
@@ -622,11 +700,10 @@ async function runCycle(repoRoot: string, bug: AutodevBug): Promise<boolean> {
   await git(repoRoot, ["commit", "-m", commitMsg]);
   const commit = (await git(repoRoot, ["rev-parse", "--short", "HEAD"])).trim();
   try {
-    await git(repoRoot, ["push", "origin", "main"], 180_000);
+    if (process.env.AUTODEV_PUSH === "1") { await git(repoRoot, ["push", "origin", "main"], 180_000); } else { console.log("[autodev] AUTODEV_PUSH!=1 - da commit local, KHONG push"); }
   } catch (e) {
-    console.error(`[autodev] push failed: ${e instanceof Error ? e.message : e} — rolling back local commit`);
-    await git(repoRoot, ["reset", "--hard", "origin/main"]).catch(() => {});
-    tg(`🚫 <b>AUTO-DEV push failed</b> for ${newVersion} — commit ${commit} discarded (PAT missing on remote?)`);
+    console.error(`[autodev] push failed: ${e instanceof Error ? e.message : e} — verified commit remains local`);
+    tg(`🚫 <b>AUTO-DEV push failed</b> for ${newVersion} — verified commit ${commit} remains local; inspect Git credentials/state before retrying.`);
     return false;
   }
 
@@ -636,7 +713,7 @@ async function runCycle(repoRoot: string, bug: AutodevBug): Promise<boolean> {
 
   // self-update: rebuild + restart via deploy script (passwordless sudo; if the
   // sudoers rule is missing the push is still live and the boot check reports it)
-  const child = spawnProc("sudo", ["-n", "bash", "deploy/autodev-update.sh", prevCommit], { cwd: repoRoot, detached: true, stdio: "ignore" });
+  const child = process.env.AUTODEV_DEPLOY === "1" ? spawnProc("sudo", ["-n", "bash", "deploy/autodev-update.sh", prevCommit], { cwd: repoRoot, detached: true, stdio: "ignore" }) : ({ pid: undefined } as any); if (process.env.AUTODEV_DEPLOY !== "1") console.log("[autodev] AUTODEV_DEPLOY!=1 - KHONG tu cap nhat VPS");
   child.on?.("error", () => {}); // ENOENT/EACCES — release note still announced at next boot
   child.unref?.();
   console.log(`[autodev] pushed ${commit} (${newVersion}) — self-update spawned (pid ${child.pid ?? "n/a"})`);
@@ -658,10 +735,8 @@ export function bootAutodevCheck(): void {
     state.lastRelease = { version: pending.version, commit: pending.commit, note: pending.note, at: Date.now() };
     state.pendingRelease = null;
   } else {
-    tg(`🛑 <b>AUTO-DEV update ${pending.version} did NOT come up</b> — service still on ${version}. Repo reset to origin/main requested.`);
+    tg(`🛑 <b>AUTO-DEV update ${pending.version} did NOT come up</b> — service still on ${version}. Check deploy/autodev-update.sh logs for rollback status.`);
     state.pendingRelease = null;
-    const root = findRepoRoot();
-    if (root) void git(root, ["reset", "--hard", "origin/main"]).catch(() => {});
   }
   saveState();
 }

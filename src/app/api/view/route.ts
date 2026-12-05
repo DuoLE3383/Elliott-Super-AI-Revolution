@@ -128,10 +128,11 @@ async function btcDaily(): Promise<Kline[]> {
   return klines.length > 0 ? klines : (dailyCache?.klines ?? []);
 }
 
-// ─── payload cache 1.5s — many tab same xem mot combo chia nhau mot luot compute ─
+// ─── derived payload cache + same-key in-flight sharing ────────────────────────
 
 const viewCache = new Map<string, { at: number; payload: ViewPayload }>();
-const VIEW_TTL_MS = 1_500;
+const viewInFlight = new Map<string, Promise<void>>();
+const VIEW_TTL_MS = 5_000;
 
 // ─── GET ──────────────────────────────────────────────────────────────────────
 
@@ -141,6 +142,24 @@ export async function GET(req: NextRequest) {
   const interval = sp.get("interval") ?? "5m";
   const s = safeJson<EngineSettings>(sp.get("s"), DEFAULT_SETTINGS);
   const w = safeJson<WyckoffSettings>(sp.get("w"), DEFAULT_WYCKOFF);
+  if (sp.get("forecastOnly") === "1") {
+    const [refKlines, daily] = await Promise.all([
+      sessRefKlines().catch(() => sessRefCache?.klines ?? []),
+      btcDaily(),
+    ]);
+    const forecastKlines = refKlines.length >= 10 ? refKlines : [];
+    const forecast = forecastKlines.length
+      ? await buildSessionVerdict({
+        symbol: pval("SESS_SYMBOL", SESS_SYMBOL),
+        klines: forecastKlines,
+        sessStats: sessionStats(forecastKlines),
+        whale: whaleDelta(forecastKlines),
+        daily,
+      })
+      : null;
+    return NextResponse.json({ forecast }, { headers: { "Cache-Control": "no-store" } });
+  }
+
   const pairs = (sp.get("pairs") ?? "")
     .split(",")
     .map((x) => x.trim().toUpperCase())
@@ -153,11 +172,27 @@ export async function GET(req: NextRequest) {
     return NextResponse.json(cached.payload, { headers: { "Cache-Control": "no-store" } });
   }
 
-  try {
-    const { klines } = await fetchKlinesDirectResolved(symbol, interval, KLINE_LIMIT, { revalidate: 10 });
-    if (klines.length < 10) {
-      return NextResponse.json({ error: "no klines" }, { status: 502 });
+  const pending = viewInFlight.get(cacheKey);
+  if (pending) {
+    await pending;
+    const shared = viewCache.get(cacheKey);
+    if (shared && Date.now() - shared.at < VIEW_TTL_MS) {
+      return NextResponse.json(shared.payload, { headers: { "Cache-Control": "no-store" } });
     }
+  }
+
+  let release!: () => void;
+  const computation = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  viewInFlight.set(cacheKey, computation);
+
+  try {
+    try {
+      const { klines } = await fetchKlinesDirectResolved(symbol, interval, KLINE_LIMIT, { revalidate: 10 });
+      if (klines.length < 10) {
+        return NextResponse.json({ error: "no klines" }, { status: 502 });
+      }
 
     // ── engine — chinh is cac ham client tung chay, gio chay 1 lan o here ────
     const raw = signalsFrom(klines, s.atrKey, s.atrPeriod, s.smaPeriod);
@@ -284,12 +319,16 @@ export async function GET(req: NextRequest) {
       viewCache.clear();
       for (const [k, v] of entries.slice(0, 32)) viewCache.set(k, v);
     }
-    return NextResponse.json(payload, { headers: { "Cache-Control": "no-store" } });
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : "fetch failed";
-    if (msg === "invalid symbol") {
-      return NextResponse.json({ error: "invalid symbol", symbol }, { status: 400 });
+      return NextResponse.json(payload, { headers: { "Cache-Control": "no-store" } });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "fetch failed";
+      if (msg === "invalid symbol") {
+        return NextResponse.json({ error: "invalid symbol", symbol }, { status: 400 });
+      }
+      return NextResponse.json({ error: "binance_unreachable", detail: msg }, { status: 502 });
     }
-    return NextResponse.json({ error: "binance_unreachable", detail: msg }, { status: 502 });
+  } finally {
+    release();
+    if (viewInFlight.get(cacheKey) === computation) viewInFlight.delete(cacheKey);
   }
 }

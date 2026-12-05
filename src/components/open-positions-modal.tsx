@@ -67,14 +67,14 @@ export function OpenPositionsModal({
   if (inline) {
     // Render inline: high bang panel trai, header ghim, list cuon ben in
     return (
-      <div style={{ maxHeight: 620 }} className="flex h-full flex-col overflow-hidden rounded-2xl border border-[#26262c] bg-[#121216] text-[#e9e9ec] shadow-2xl">
+      <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-[#26262c] bg-[#121216] text-[#e9e9ec] shadow-2xl">
         <div className="sticky top-0 z-10 flex items-center justify-between border-b border-[#222228] bg-[#121216] px-4 py-3">
           <div className="flex items-center gap-2">
             <span className="h-2 w-2 rounded-full bg-emerald-400" />
             <h3 className="text-sm font-semibold tracking-tight">Open Positions ({positions.length})</h3>
           </div>
         </div>
-        <div className="flex-1 overflow-y-auto divide-y divide-[#202026] p-3 space-y-3">
+        <div className="auto-scroll min-h-0 flex-1 overflow-y-auto divide-y divide-[#202026] p-3 space-y-3">
           {positions.length === 0 ? (
             <div className="py-10 text-center text-xs text-[#8b8b94]">No open positions.</div>
           ) : (

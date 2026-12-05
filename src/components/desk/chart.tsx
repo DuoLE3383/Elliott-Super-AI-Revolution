@@ -95,7 +95,7 @@ export function PriceChart({
         <span className="flex items-center gap-1.5 text-[11px] font-bold text-zinc-100">
           <span className="h-1.5 w-1.5 rounded-full bg-sky-400 pulse-dot" />
           {coin}USDT
-          <span className="text-[9px] font-normal tracking-wider text-zinc-500">1m · live feed</span>
+          <span className="text-[9px] font-normal tracking-wider text-zinc-500">1m · Binance candles</span>
         </span>
         <span
           className={`rounded-sm border px-1.5 py-0.5 text-[8.5px] tracking-[0.14em] ${

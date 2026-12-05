@@ -327,6 +327,10 @@ export function loopbackTwinBase(chatBase: string): string | null {
 }
 
 export function poolChatMembers(primary: { chatBase: string; model: string; apiKey: string; flavor: PoolFlavor } | null): PoolCandidate[] {
+  // Use only the api-pool on 8888 (it handles models and fallbacks)
+  if (primary && primary.chatBase && primary.chatBase.includes("8888")) {
+    return [{ id: "primary", chatBase: primary.chatBase, model: () => primary.model, apiKey: () => primary.apiKey, flavor: primary.flavor, schemaSupport: false, label: "api-pool 8888", isPrimary: true }];
+  }
   // LITELLM POOL ONLY — no built-in pool, no other direct LLM provider.
   // Enabled via LLM_POOL_MODE=litellm; remove the line to fall back to the
   // built-in multi-provider pool.

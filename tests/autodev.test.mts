@@ -8,9 +8,12 @@ import {
   bugTitleOf,
   extractJsonObject,
   nextVersion,
+  parseStackFrames,
   parseStackFiles,
   pathAllowed,
   reportManualBug,
+  reopenBugOnRecurrence,
+  sourceContext,
   validateProposal,
   type AutodevProposal,
 } from "../src/lib/autodev";
@@ -48,6 +51,9 @@ check("same error different line → same sig", s1, s2);
 check("different error → different sig", s1 !== bugSigOf("TypeError: other thing\n    at foo (/opt/elliott/src/lib/engine.ts:1698:15)"), true);
 check("title truncates to 160", bugTitleOf("x".repeat(300)).length, 160);
 check("title keeps first line only", bugTitleOf("boom\r\nsecond"), "boom");
+const ignoredBug = { sig: "ignored", title: "failure", sample: "failure", count: 3, firstAt: 1, lastAt: 2, status: "ignored" as const, attempts: 1 };
+check("ignored bug reopens when it recurs", reopenBugOnRecurrence(ignoredBug), true);
+check("reopened bug resets attempts", { status: ignoredBug.status, attempts: ignoredBug.attempts }, { status: "new", attempts: 0 });
 
 console.log("— stack parser —");
 const repo = "/opt/elliott";
@@ -57,6 +63,15 @@ const files = parseStackFiles(
 );
 check("extracts repo src files in order", files, ["src/lib/engine.ts", "src/lib/autotrade.ts"]);
 check("non-repo stack → empty", parseStackFiles("Error\n    at x (/var/log/other.ts:1:1)", repo), []);
+check(
+  "extracts source stack frame lines",
+  parseStackFrames("Error\n    at bar (/opt/elliott/src/lib/engine.ts:123:9)", repo),
+  [{ path: "src/lib/engine.ts", line: 123 }],
+);
+const source = Array.from({ length: 500 }, (_, i) => `line ${i + 1}`).join("\n");
+const context = sourceContext(source, [250]);
+checkTrue("source context includes the failing line", context.includes("250: line 250"));
+checkTrue("source context excludes unrelated file start", !context.includes("1: line 1"));
 
 console.log("— path allowlist —");
 checkTrue("src file allowed", pathAllowed("src/lib/llm.ts"));
@@ -87,7 +102,8 @@ check("search not found rejected", validateProposal({ ...good, edits: [{ path: "
 check("ambiguous search rejected", validateProposal({ ...good, edits: [{ path: "a.ts", search: "const", replace: "let" }] }, tmp2).ok, false);
 check("no-op edit rejected", validateProposal({ ...good, edits: [{ path: "a.ts", search: "const a = 1;", replace: "const a = 1;" }] }, tmp2).ok, false);
 check("missing file rejected", validateProposal({ ...good, edits: [{ path: "nope.ts", search: "x", replace: "y" }] }, tmp2).ok, false);
-check("high risk rejected", validateProposal({ ...good, risk: "high" }, tmp2).ok, false);
+check("high-risk code patch still passes structural validation", validateProposal({ ...good, risk: "high" }, tmp2).ok, true);
+check("high-risk proposal without edits rejected", validateProposal({ ...good, risk: "high", edits: [] }, tmp2).ok, false);
 check("too many edits rejected", validateProposal({ ...good, edits: Array.from({ length: 7 }, (_, i) => ({ path: `f${i}.ts`, search: "x", replace: "y" })) }, tmp2).ok, false);
 
 const applied = applyEdits(good, tmp2);

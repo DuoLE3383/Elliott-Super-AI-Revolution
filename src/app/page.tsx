@@ -1021,23 +1021,30 @@ export default function Home() {
   });
   useEffect(() => {
     let alive = true;
+    let loading = false;
     const load = async () => {
-      const v = await fetchView({
-        symbol,
-        interval,
-        s: JSON.parse(sKey),
-        w: JSON.parse(wKey),
-        pairs: pairListKey.split(",").filter(Boolean),
-      });
-      // snapshot of combo old between chung change cap → skip, do not render nham panel
-      if (alive && v && v.symbol === symbol && v.interval === interval) setView(v);
+      if (!alive || loading || document.visibilityState !== "visible") return;
+      loading = true;
+      try {
+        const v = await fetchView({
+          symbol,
+          interval,
+          s: JSON.parse(sKey),
+          w: JSON.parse(wKey),
+          pairs: pairListKey.split(",").filter(Boolean),
+        });
+        // snapshot of combo old between chung change cap → skip, do not render nham panel
+        if (alive && v && v.symbol === symbol && v.interval === interval) setView(v);
+      } finally {
+        loading = false;
+      }
     };
     void load();
     const id = window.setInterval(() => {
-      if (document.visibilityState === "visible") void load();
-    }, 2_000);
+      void load();
+    }, 15_000);
     const onVis = () => {
-      if (document.visibilityState === "visible") void load();
+      void load();
     };
     document.addEventListener("visibilitychange", onVis);
     return () => {

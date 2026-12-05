@@ -40,6 +40,7 @@ const HOSTS = [
  * restart-free .env edit (pm2 restart --update-env) is enough.
  */
 export function binanceHosts(): string[] {
+  if (process.env.BINANCE_DISABLED === "1") return [];
   if (Date.now() < _binanceBanUntil) return [];
   const raw = (process.env.KLINES_HOSTS ?? "").trim();
   if (raw) {
@@ -405,7 +406,7 @@ async function _fallbackKlines(sym: string, interval: string, lim: number, prior
   throw new Error(`binance_unreachable: fallbacks failed (${errs.join("; ")})`);
 }
 
-export async function fetchKlinesDirect(...args: Parameters<typeof fetchKlinesDirectLegacy>): Promise<Kline[]> {
+async function _fetchKlinesRaw(...args: Parameters<typeof fetchKlinesDirectLegacy>): Promise<Kline[]> {
   const [symbol, interval, limit] = args as unknown as [string, string, number];
   const lim = Math.max(60, Math.min(Number(limit) || 250, 1000));
   const _t0 = Date.now();
@@ -428,4 +429,42 @@ function _setBanFromStatus(status: number): void {
   const until = Date.now() + (status === 418 ? 150 * 60_000 : 10 * 60_000);
   _binanceBanUntil = Math.max(_binanceBanUntil, until);
   console.log(`[klines] Binance HTTP ${status}, cam toi ${new Date(_binanceBanUntil).toISOString()}`);
+}
+
+const _directCache = new Map<string, { at: number; rows: Kline[] }>();
+const _directInflight = new Map<string, Promise<Kline[]>>();
+let _gActive = 0;
+const _gQueue: Array<() => void> = [];
+const _GLOBAL_LIMIT = 8;
+async function _fbAcquireGlobal(): Promise<void> {
+  if (_gActive < _GLOBAL_LIMIT) { _gActive++; return; }
+  await new Promise<void>((res) => _gQueue.push(res));
+  _gActive++;
+}
+function _fbReleaseGlobal(): void {
+  _gActive--;
+  const next = _gQueue.shift();
+  if (next) next();
+}
+
+export async function fetchKlinesDirect(...args: Parameters<typeof fetchKlinesDirectLegacy>): Promise<Kline[]> {
+  const [symbol, interval, limit] = args as unknown as [string, string, number];
+  const key = `DIRECT|${String(symbol).toUpperCase()}|${interval}|${Number(limit) || 0}`;
+  const ttl = _cacheTtlMs(String(interval));
+  const hit = _directCache.get(key);
+  if (hit && Date.now() - hit.at < ttl) return hit.rows;
+  if (_directInflight.has(key)) return _directInflight.get(key)!;
+  const job = (async () => {
+    await _fbAcquireGlobal();
+    try {
+      const rows = await _fetchKlinesRaw(...args);
+      _directCache.set(key, { at: Date.now(), rows });
+      return rows;
+    } finally {
+      _fbReleaseGlobal();
+      _directInflight.delete(key);
+    }
+  })();
+  _directInflight.set(key, job);
+  return job;
 }

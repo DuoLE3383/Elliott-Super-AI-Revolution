@@ -84,7 +84,7 @@ function SessionMini({ snap }: { snap: any }) {
     <article aria-label="Session mini" className="flex h-full min-h-0 flex-col overflow-hidden rounded-md border border-white/10 bg-black/75">
       <div className="flex shrink-0 items-center justify-between border-b border-white/10 bg-white/[0.04] px-2.5 py-1.5">
         <span className="text- tracking-wider text-zinc-400">session</span>
-        <span className="text-[8.5px] tracking-[0.16em] text-zinc-500">{fmtUptime(snap.uptimeMs)} LIVE</span>
+        <span className="text-[8.5px] tracking-[0.16em] text-zinc-500">{fmtUptime(snap.uptimeMs)} SIM</span>
       </div>
       <div className="grid min-h-0 flex-1 grid-cols-2 gap-x-3 gap-y-2 desk-scroll overflow-y-auto px-2.5 py-2 text-">
         <div><div className="text- tracking-[0.18em] text-zinc-500">START</div><div className="font-bold text-zinc-100">{startClock}</div></div>
@@ -162,10 +162,10 @@ export default function DeskPage() {
             </span>
             <span className="flex items-center gap-1 rounded-sm border border-emerald-400/30 bg-emerald-400/10 px-1.5 py-0.5 text-emerald-400">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 pulse-dot" />
-              LIVE
+              SIM
             </span>
-            <span className="hidden rounded-sm border border-amber-400/30 bg-amber-400/10 px-1.5 py-0.5 text-amber-400 lg:inline">
-              LIVE FEED
+            <span className="hidden rounded-sm border border-sky-400/30 bg-sky-400/10 px-1.5 py-0.5 text-sky-300 lg:inline">
+              MARKET DATA
             </span>
           </div>
 
@@ -201,13 +201,13 @@ export default function DeskPage() {
               agent={focusAgent?.codename ?? null}
             />
           </div>
-          <div className="h-[340px] min-h-0 xl:col-start-3 xl:row-start-1 xl:h-auto xl:min-h-0">
+          <div className="h-[340px] min-h-0 xl:col-start-3 xl:row-start-1 xl:row-span-2 xl:h-auto xl:min-h-0">
             <Analytics snap={snap} winRate={winRate} />
           </div>
           <div className="h-[196px] min-h-0 shrink-0 xl:col-start-1 xl:row-start-2">
             <TimeSales fills={snap.fills} />
           </div>
-          <div className="h-[196px] min-h-0 shrink-0 xl:col-start-3 xl:row-start-2">
+          <div className="h-[196px] min-h-0 shrink-0 xl:col-start-2 xl:row-start-2">
             <Prints fills={snap.fills} />
           </div>
         </section>

@@ -148,7 +148,7 @@ export function Analytics({ snap, winRate }: { snap: DeskSnapshot; winRate: numb
         <span className="text-[10px] tracking-wider text-zinc-400">analytics · 24h</span>
         <span className="flex items-center gap-1 text-[8.5px] tracking-[0.16em] text-zinc-500">
           <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 pulse-dot" />
-          LIVE
+          SIM
         </span>
       </div>
 
@@ -233,7 +233,7 @@ export function Analytics({ snap, winRate }: { snap: DeskSnapshot; winRate: numb
         <div className="flex min-h-0 flex-1 flex-col space-y-2">
           <SessionsGantt snap={snap} />
           <Books books={snap.books} />
-          <SessionForecast data={snap.forecast} snap={snap} />
+          <SessionForecast />
         </div>
       </div>
     </article>
