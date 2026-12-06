@@ -495,13 +495,17 @@ export async function chatWithPool(
         continue;
       }
       if (res.status === 401 || res.status === 403) {
-        markFail(m.id, COOLDOWN_MAX_MS, `http-${res.status} auth`);
-        console.log(`[llm-pool] ${m.id} ${res.status} auth -> cooldown 6h`);
+        const isLitellm = m.chatBase.includes("8888");
+        const cdAuth = isLitellm ? HEALTH_COOLDOWN_MS : COOLDOWN_MAX_MS;
+        markFail(m.id, cdAuth, `http-${res.status} auth`);
+        console.log(`[llm-pool] ${m.id} ${res.status} auth -> cooldown ${Math.round(cdAuth / 1000)}s${isLitellm ? " (litellm short)" : ""}`);
         continue;
       }
       if (res.status === 404) {
-        markFail(m.id, 3600_000, "http-404 model");
-        console.log(`[llm-pool] ${m.id} 404 model -> cooldown 1h`);
+        const isLitellm404 = m.chatBase.includes("8888");
+        const cd404 = isLitellm404 ? HEALTH_COOLDOWN_MS : 3600_000;
+        markFail(m.id, cd404, "http-404 model");
+        console.log(`[llm-pool] ${m.id} 404 model -> cooldown ${Math.round(cd404 / 1000)}s${isLitellm404 ? " (litellm short)" : ""}`);
         continue;
       }
       if (res.status >= 500) {
@@ -509,9 +513,11 @@ export async function chatWithPool(
         console.log(`[llm-pool] ${m.id} ${res.status} health cooldown 30s`);
         continue;
       }
-      // 400/422/…: member this not an payload — cooldown dai, chuyen member
-      markFail(m.id, 1800_000, `http-${res.status}`);
-      console.log(`[llm-pool] ${m.id} ${res.status} -> cooldown 30m`);
+      // 400/422/402: litellm 30s, direct giu 30m — litellm da tu fallback ben trong
+      const isLitellm400 = m.chatBase.includes("8888");
+      const cd400 = isLitellm400 ? HEALTH_COOLDOWN_MS : 1800_000;
+      markFail(m.id, cd400, `http-${res.status}`);
+      console.log(`[llm-pool] ${m.id} ${res.status} -> cooldown ${Math.round(cd400 / 1000)}s${isLitellm400 ? " (litellm short)" : ""}`);
       continue;
     } catch (e) {
       const timedOut = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");

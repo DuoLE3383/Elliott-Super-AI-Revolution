@@ -1,10 +1,10 @@
 // ─── /api/llm/test — duyet thu MOT trade qua correct duong risk officer ──────────
 // POST (no body) → LlmDebugResult (prompt / raw / verdict / ms / detail / setupSource)
 //
-// Muc dich: llama-server is inference-only (KHONG has gi to "train"), should nut
+// Muc dich: the LLM pool is inference-only (KHONG has gi to "train"), should nut
 // test above /ai gui mot setup qua DUNG ham llmReview production — same system
 // prompt, same rubric, same duong parse JSON — to user thay is:
-//   • llama-server con live not, phan hoi fast bao nhieu (ms)
+//   • the LLM pool con live not, phan hoi fast bao nhieu (ms)
 //   • model noi gi voi setup DO (verdict go/skip + ly do)
 //   • prompt that will is gui when engine duyet trade that
 // Setup dung cho test (v0.2.24): THAT TRUOC — ung vien tot most in scan

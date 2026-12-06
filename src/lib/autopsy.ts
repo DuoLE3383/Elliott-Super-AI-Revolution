@@ -7,7 +7,7 @@
 //      giu trade — MFE/MAE (gia tung di thuan/bat loi bao xa), R-multiple,
 //      thoi gian giu, do nhieu each klines so voi SL. Day is khoi "path" — chuan
 //      nhu checks block o prompt duyet trade: LLM KHONG is mau thuan/bia so.
-//   2. LLM (same llama-server voi Risk Officer) read entry snapshot + outcome +
+//   2. LLM (same the LLM pool voi Risk Officer) read entry snapshot + outcome +
 //      khoi path, tra ve {"tag","why[]","lesson"} — tag is nhan che do
 //      win/loss (sl_too_tight, good_entry, whipsaw…), why trich field=value,
 //      lesson is MOT cau hanh dong cho cac trade after.

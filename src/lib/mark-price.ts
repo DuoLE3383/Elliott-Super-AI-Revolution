@@ -79,6 +79,23 @@ export async function getMarkPrice(symbol: string): Promise<number> {
   return 0;
 }
 
+// exitfresh — last price (gia khop lenh that), don symbol, KHONG cache: dung tai
+// giay dong lenh de fill khong tre theo board cache 30s. Fail -> 0, caller tu fallback.
+const LAST_URL = "https://fapi.binance.com/fapi/v1/ticker/price";
+export async function getLastPrice(symbol: string): Promise<number> {
+  try {
+    const res = await fetchBinance(`${LAST_URL}?symbol=${symbol}`, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(DIRECT_TIMEOUT_MS),
+    });
+    if (res.ok) {
+      const price = Number(((await res.json()) as { price: string }).price);
+      if (price > 0) return price;
+    }
+  } catch { /* ignore */ }
+  return 0;
+}
+
 export async function getMarkPrices(symbols: string[]): Promise<Map<string, number>> {
   const now = Date.now();
   if (now - cache.lastFetch > TTL) {

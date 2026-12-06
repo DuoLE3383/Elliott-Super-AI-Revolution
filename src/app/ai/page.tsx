@@ -513,7 +513,7 @@ export default function AiPage() {
   }, [load]);
 
   // ── duyet thu 1 trade GIA qua correct duong llmReview production ───────────────
-  // llama-server is inference-only — not has gi to "train"; nut this cho xem
+  // the LLM pool is inference-only — not has gi to "train"; nut this cho xem
   // model noi gi voi mot setup gia, prompt that and phan hoi tho of no.
   const runLlmTest = useCallback(async () => {
     setLlmTestBusy(true);
@@ -532,7 +532,7 @@ export default function AiPage() {
   }, []);
 
   // ── phan tich nguyen nhan goc: LLM kiem toan toan bo snapshot thong ke ──
-  // llama-server 7B need 30-120s sinh van ban dai — busy state must ro rang.
+  // the LLM pool 7B need 30-120s sinh van ban dai — busy state must ro rang.
   const runStatsDive = useCallback(async () => {
     setStatsDiveBusy(true);
     try {

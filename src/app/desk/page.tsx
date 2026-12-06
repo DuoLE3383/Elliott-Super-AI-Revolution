@@ -124,7 +124,7 @@ export default function DeskPage() {
       <div className="crt-vignette pointer-events-none fixed inset-0 z-0" aria-hidden="true" />
 
       {/* ─────────── slim header — identity + regime + session ─────────── */}
-      <header className="z-10 shrink-0 border-b border-white/10 bg-black/70 backdrop-blur-sm">
+      <header className="z-30 shrink-0 border-b border-white/10 bg-black/70 backdrop-blur-sm">
         <div className="flex h-[38px] items-center gap-2.5 px-3">
           <div className="flex items-center gap-2">
             <span className="flex h-6 w-6 items-center justify-center rounded-sm border border-emerald-400/40 bg-emerald-400/10 text-emerald-400">

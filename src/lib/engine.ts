@@ -159,7 +159,7 @@ import { entryPriceDecision, slParamForEntry } from "./entry-funnel";
 import { createCycleCoordinator } from "./cycle-coordinator";
 import { liquidationClampPnl } from "./liquidation";
 import { holdEngineLease } from "./engine-lease";
-import { getMarkPrice } from "./mark-price";
+import { getLastPrice, getMarkPrice } from "./mark-price";
 
 // ─── engine state (global + persisted) ───────────────────────────────────────
 
@@ -483,8 +483,8 @@ async function markPriceOf(symbol: string): Promise<number> {
 // Entry = markPriceOf. Exit = lastPrice from ticker (last traded price).
 // Trigger (TP/SL/liq) is checked on mark, fill is at lastPrice at close moment.
 // Fallback to last closed candle close only if ticker fails.
-// triggerLast: last price da chup tai tick lam dieu kien thoa (WS/ticker cache).
-// Neu co -> dung luon, khong fetch REST lai (tranh lech vai giay giua trigger va fill).
+// triggerLast: last price da chup tai tick lam dieu kien thoa (WS/ticker cache) —
+// chi la FALLBACK; uu tien fetch fresh don-symbol (exitfresh) tai giay dong.
 async function lastPriceOf(symbol: string): Promise<number> {
   const tickers = await getTickers();
   const alias = (() => { try { return aliasFuturesSymbol(symbol); } catch { return undefined; } })();
@@ -498,7 +498,12 @@ async function lastPriceOf(symbol: string): Promise<number> {
 }
 
 async function exitPriceOf(symbol: string, interval: string, triggerLast?: number): Promise<number> {
-  // EXIT = lastPrice (Binance Futures market fill). triggerLast da chup tai tick trigger -> dung luon.
+  // exitfresh: fill theo last THAT tai giay dong — fetch don-symbol bypass cache board 30s;
+  // triggerLast / board cache chi con la fallback khi fetch fresh loi.
+  try {
+    const fresh = await getLastPrice(aliasFuturesSymbol(symbol) ?? symbol);
+    if (fresh > 0) return fresh;
+  } catch {}
   if (triggerLast && triggerLast > 0) return triggerLast;
   try {
     const last = await lastPriceOf(symbol);
@@ -646,6 +651,13 @@ export async function closeTradeDirect(
   // Watcher + cycleTick + setTimeout flip has the same goi close mot trade: path
   // nao change is status (count=1) new is settle; path that nhan count=0 and
   // thoat — het risk settle hai lan cong PnL hai lam (H2/M2).
+  // 0.6.x - RE-TAG (SL-confirm bounce): caller ghi "sl" nhung exit co lai — gia
+  // cham stop roi rut lai truoc khi step.close kip dong (ETH 06/12: +0.81% ROI
+  // tag SL; BNB +3.87% tuong tu). movePct sign-correct: duong = lai.
+  if (exitKind === "sl" && movePct > 0) {
+    console.log(`[engine] exit re-tag ${row.symbol} ${row.interval} ${row.side}: sl-tagged but move +${movePct.toFixed(2)}% (SL-confirm bounce) -> trail`);
+    exitKind = "trail";
+  }
   const claim = await db.autoTrade.updateMany({
     where: { id, status: "open" },
     data: { status: "closed", exitPrice, exitTime: new Date(), pnlPct, exitKind, exitBasis: "last", exitTriggerPrice: triggerPrice, exitFillPrice: effExit },

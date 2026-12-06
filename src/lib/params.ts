@@ -253,7 +253,7 @@ export function clampLev(lev: number): number {
   const cap = pval("RISK_MAX_LEV", RISK_MAX_LEV);
   return cap > 0 && lev > cap ? cap : lev;
 }
-/** Effective stake per entry = clamp(pct, 5, 10). Stake range 5-10% per trade. */
+/** Effective stake per entry = clamp(pct, 0.5, RISK_MAX_STAKE). */
 export function clampStake(riskPct: number) {
   // L1 fix — MOT diem validate stake cho ca engine/flip/route/audit-repair.
   // Previous here kep [5,10] (phan du thiet ke 0.2.x) khien RISK_CHOICES
@@ -621,7 +621,7 @@ export const LLM_MODEL_DEFAULT = "pool-chat";
  *  Mac dinh 600s (0.2.91 — increase tu 300s theo log that: model 9B think-mode above
  *  CPU only ~12-13 t/s, mot luot think dai + verdict has the an 2-3 phut, schema
  *  retry nua is gap doi — 300s old de cat before when kip tra loi. LLM chay NEN
- *  (llama-server different may/quy trinh, engine only cho when not has trade open) should
+ *  (the LLM pool different may/quy trinh, engine only cho when not has trade open) should
  *  slow not why, only need tra loi DUNG.
  *  Entry verdicts use a separate hard 10-second budget in llm.ts.
  *  Override for background jobs is bang env LLM_TIMEOUT_MS (ms, toi thieu 10s, toi da 10 phut)

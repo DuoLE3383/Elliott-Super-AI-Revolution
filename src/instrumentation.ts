@@ -121,3 +121,6 @@ export async function register(): Promise<void> {
     // autodev unavailable — trading must never depend on the self-repair agent
   }
 }
+
+// FLASH engine (lab, methodId="flash") — additive, default OFF, bat qua POST /api/flash
+import("./lib/flashEngine").then((m) => m.flashBoot()).catch(() => {});

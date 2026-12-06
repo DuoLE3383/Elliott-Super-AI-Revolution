@@ -7,7 +7,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { buildStatsSnapshot } from "@/lib/stats";
 import { liveAccount, liveIncomeSince, resetLiveBaseline } from "@/lib/binance-live";
-import { readUnifiedSettled } from "@/lib/unified-balance";
+import { getLockedMargin, readUnifiedSettled } from "@/lib/unified-balance";
 
 export const dynamic = "force-dynamic";
 
@@ -41,7 +41,10 @@ async function dryStats(): Promise<Body> {
   };
   const settled = await readUnifiedSettled().catch(() => null);
   const pnl = r2(L.pnlClosed + L.pnlOpen);
-  const equityBase = settled ? settled.balance : start + L.pnlClosed;
+  // capeq: settled.balance = Free (da tru stake lenh open); pnlOpen tinh tren margin
+  // day du -> phai cong lai Locked de equity khong thieu von bi khoa.
+  const lockedOpen = settled ? await getLockedMargin().catch(() => 0) : 0;
+  const equityBase = (settled ? settled.balance + lockedOpen : start + L.pnlClosed);
   return {
     mode: "dry",
     equity: r2(equityBase + L.pnlOpen),

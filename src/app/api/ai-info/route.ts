@@ -6,7 +6,7 @@
 //                 trade dry-run already close + PHE suggestions already cham outcome
 //   engine      — cfg current hanh (gate/leverage/stake/DCA/LLM…), workers, llmLast,
 //                 cycle status, syncedAt
-//   llm         — ping llama-server /health + fail mode (LLM_FAIL_CLOSED)
+//   llm         — ping the LLM pool /health + fail mode (LLM_FAIL_CLOSED)
 //   knobs       — toan bo tham so params.ts read-only, theo nhom
 //   build       — build-id of ban in progress chay (so voi git HEAD)
 // Not write gi — thuan read-only.
@@ -116,11 +116,11 @@ function bucketize(rows: { p: number; won: boolean }[]): { n: number; buckets: R
   return { n, buckets };
 }
 
-/** ping llama-server — Risk Officer live hay dead, tra kem do tre + CHI TIET error
+/** ping the LLM pool — Risk Officer live hay dead, tra kem do tre + CHI TIET error
  *  (detail) to badge /ai noi is LA SAO thay because only "NOT reachable · 2ms".
  *  KHONG only kiem /health: app nao also has the has /health (app Tarot tung nam
  *  same VPS cong 8888 voi /health tra 200 → badge "Connected" gia). Kiem them
- *  GET /v1/models — only llama-server/may tuong thich OpenAI new has, and KHONG
+ *  GET /v1/models — only the LLM pool/may tuong thich OpenAI new has, and KHONG
  *  ton GPU. Khi llama chay --api-key, /v1/models doi Bearer (llmApiKey).
  *  detail: "health http-<code>" / "models http-<code>" (models http-404 = cong
  *  that KHONG must llama) or ma error mang (ENOTFOUND/ECONNREFUSED/timeout…). */
@@ -389,7 +389,7 @@ export async function GET() {
     },
     {
       name: "LLM Risk Officer (default)",
-      note: "Qwen via llama-server — risk review only, never used for training.",
+      note: "Qwen via the LLM pool — risk review only, never used for training.",
       items: [
         ["LLM_URL_DEFAULT", LLM_URL_DEFAULT],
         ["LLM_MODEL_DEFAULT", LLM_MODEL_DEFAULT],

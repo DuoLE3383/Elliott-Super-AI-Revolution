@@ -1,6 +1,6 @@
-// ─── LLM risk officer — optional local llama-server veto layer ───────────────
+// ─── LLM risk officer — optional local the LLM pool veto layer ───────────────
 //
-// Browser-side client for an OpenAI-compatible endpoint (llama-server). After
+// Browser-side client for an OpenAI-compatible endpoint (the LLM pool). After
 // the XGBoost scan picks the best tradeable combo, the local LLM reviews the
 // setup against a strict risk rubric and returns a JSON verdict. Design rules:
 //   • fail-closed — any failure (pool exhausted, timeout, bad JSON) resolves null
@@ -118,7 +118,7 @@ const baseOf = (url: string): string =>
     .replace(/\/+$/, "")
     .replace(/\/v1$/, "");
 
-/** optional bearer auth — dat LLM_API_KEY in .env when llama-server chay
+/** optional bearer auth — dat LLM_API_KEY in .env when the LLM pool chay
  *  voi --api-key (bat buoc if llama nam after tunnel/internet, not kip thoi
  *  then ai biet URL also goi is model of ban) */
 export const llmApiKey = (): string => process.env.LLM_API_KEY?.trim() || process.env.OPENROUTER_API_KEY?.trim() || "";
@@ -160,12 +160,12 @@ export const llmBaseOf = baseOf;
 
 /** endpoint tu ENV — LLM_URL/LLM_MODEL is ten chuan; LLAMA_SERVER_URL/
  *  LLAMA_SERVER_MODEL is BI DANH is chap nhan (ten tu nhien when cau hinh
- *  llama-server, already has nguoi dung dat in .env). Moi duong goi llama
+ *  the LLM pool, already has nguoi dung dat in .env). Moi duong goi llama
  *  (route review/test, badge /ai) DEU di qua helper this to thu tu uu tien
  *  env → cfg → default thong most mot cho.
  *  Tra ve "" when not set — caller tu roi ve cfg engine / default. */
 
-// Serialize chat completions — a single llama-server queues badly when
+// Serialize chat completions — a single the LLM pool queues badly when
 // review + autopsy + stats-dive fire together; stacked 90s timeouts look like
 // "unreachable" even when /health is fine.
 let llmChain: Promise<unknown> = Promise.resolve();
@@ -279,7 +279,7 @@ const VERDICT_SCHEMA = {
 
 /**
  * Browser-side entry point — posts the setup to the SAME-ORIGIN /api/llm/review
- * route and the server talks to the llama-server. This keeps the LLM call out
+ * route and the server talks to the the LLM pool. This keeps the LLM call out
  * of the browser entirely (no mixed-content, no CORS) while the UI stays
  * silent: no toggle, no inputs, the risk officer simply runs in the backend.
  * Returns null on ANY failure; the engine's gate treats it as NO-GO.
@@ -548,12 +548,16 @@ export function factCheckReasons(reasons: string[], s: LlmSetup, verdict: "go" |
       if (s.auc >= 0.6 && /(val_auc|auc)/.test(low) && /(0\.5|coin.?flip)/.test(low))
         return `${reason} ⚠ contradicts coinflip_check: val_auc=${s.auc.toFixed(2)} is ${(s.auc - 0.5).toFixed(2)} ABOVE 0.5`;
     }
+    if (typeof s.score !== "number" && /\bscore\b/i.test(low))
+      return `${reason} ⚠ fact-check: this setup carries no score — score claims are invented`;
+    if (typeof s.score === "number" && s.score >= 55 && /score\s*<\s*55/i.test(low))
+      return `${reason} ⚠ fact-check: score=${s.score.toFixed(2)} >= 55 — contradicts gate_check`;
     return reason;
   });
 }
 
 /** Bo khoi suy nghi <think>…</think> of model think-mode (DeepSeek V3-style
- *  sinh <think> before when tra loi — build 9B current dung llama-server also
+ *  sinh <think> before when tra loi — build 9B current dung the LLM pool also
  *  vay). Server voi --reasoning-format auto thuong already tach sang
  *  reasoning_content, but client tu strip to chac chan voi moi build — ke ca
  *  think KHONG DONG (response is cat cut): tu <think> tro di is reasoning,
@@ -634,7 +638,7 @@ export function pickLlmText(j: {
   if (reasoning) {
     return {
       text: "",
-      raw: `[think-only — model generated ${reasoning.length} chars of reasoning but did NOT return JSON verdict in time. Disable think: run llama-server with --jinja --reasoning-budget 0]\n${reasoning.slice(0, 800)}${reasoning.length > 800 ? " …" : ""}`,
+      raw: `[think-only — model generated ${reasoning.length} chars of reasoning but did NOT return JSON verdict in time. Disable think: run the LLM pool with --jinja --reasoning-budget 0]\n${reasoning.slice(0, 800)}${reasoning.length > 800 ? " …" : ""}`,
     };
   }
   return { text: "", raw: "" };
@@ -904,6 +908,25 @@ export async function llmReview(
     console.log(`[llm] ${s.symbol} ${s.interval} | provider=none model=flash | verdict=NO-GO | reason=${skipFor} | fallback=none | time=0.0s`);
     return { verdict: "skip", confidence: 1, reasons: [skipFor], ms: 0 };
   }
+  // CODE GATE — hard position-risk + direction rules, enforce TRUOC khi goi LLM.
+  // Cung cong thuc voi setupPrompt (feeRoi/liqPct) — LLM chi veto phan mem con lai.
+  const hardRr = s.slPct > 0 ? s.tpPct / s.slPct : 0;
+  const hardLiqPct = s.leverage > 1 ? 100 / s.leverage : 100;
+  const hardLiqRatio = s.slPct > 0 ? hardLiqPct / s.slPct : 99;
+  const hardNetTp = s.tpPct * s.leverage - feeRoi(s.leverage, 2);
+  const hardRegime = (s.btcRegime ?? "").toLowerCase();
+  const hard: string[] = [];
+  if (hardNetTp <= 0) hard.push(`fee inversion: net tp ROI ${hardNetTp.toFixed(2)}% <= 0 at x${s.leverage}`);
+  if (hardLiqRatio < 2) hard.push(`liquidation only ${hardLiqRatio.toFixed(2)}x beyond SL ${s.slPct.toFixed(2)}% - skip`);
+  if (hardRr < 1) hard.push(`rr 1:${hardRr.toFixed(2)} below 1:1 - skip`);
+  if (s.stakePct > 30) hard.push(`stake ${s.stakePct}% > 30% cap`);
+  if (s.leverage > 25) hard.push(`leverage x${s.leverage} > 25 cap`);
+  if (hardRegime.includes("down") && s.side === "LONG") hard.push(`BTC regime "${s.btcRegime}" - LONG alt vetoed (code)`);
+  if (hardRegime.includes("up") && s.side === "SHORT") hard.push(`BTC regime "${s.btcRegime}" - SHORT alt vetoed (code)`);
+  if (hard.length) {
+    console.log(`[llm] ${s.symbol} ${s.interval} | provider=code | verdict=SKIP | reason=${hard[0]} | fallback=none | time=0.0s`);
+    return { verdict: "skip", confidence: 1, reasons: hard, ms: 0 };
+  }
   // OFFICER GATE PASS (code) - score <55 skip ngay, khong goi LLM.
   // Khop SYSTEM_PROMPT + agent thap nhat ZEUS 55. Prompt co the bi lo, code thi khong.
   if (typeof s.score === "number" && s.score < 55) {
@@ -1046,7 +1069,7 @@ const STATS_DIVE_SYSTEM = [
   "1) Consistency — for each section key: ok or warn, using only the note field. Do not invent inconsistencies.",
   "2) Risks ranked — priority order: (a) state=warn, (b) negative net ROI with WR below break-even, (c) tiny n (low accPct = uncertainty), (d) stale scan/universe timestamps if present. Never treat low accPct as a math bug.",
   "3) Verdict — one paragraph: can these numbers support a *parameter* decision (gates, stake, TF) or only 'need more samples'?",
-  "4) Actions — up to 5 items, ranked by expected impact. Each item MUST be: section key + a number from the JSON + one concrete engine/UI knob + expected effect. Do NOT strip or omit Actions.",
+  "4) Actions — up to 5 items, ranked by expected impact. Each item MUST start with KNOB=<key> where key is one of: minScore, minAuc, minProb, riskPct, disableTF, waitN, other. After KNOB: section key + a number from the JSON + current value + proposed value + expected effect. Do NOT strip or omit Actions.",
   "FORBIDDEN actions: change universe re-rank cadence (fixed 8h); 'recheck universe formula' when state=ok; increase leverage when WR < 50%; raise scan frequency when Dock is already sub-15m; vague 'train more' without a knob.",
   "ALLOWED actions: raise minScore / minAuc / minAcc; lower riskPct or leverage; disable weak TFs; wait for n>=30 closed; leave LLM fail-OPEN/CLOSED as configured.",
   "HARD RULES: use only numbers present in the JSON; no live-trading advice; do not paste the JSON; no contradictory action pairs.",
