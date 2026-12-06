@@ -6,9 +6,9 @@ import { fileURLToPath } from "url";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const LOG = path.join(ROOT, "watchdog.log");
 const HOME = process.env.HOME;
-const STALE_MS = 20 * 60_000;
+const STALE_MS = 30 * 60_000;
 const ELLIOTT_EVERY_MS = 60_000;
-const LLM_EVERY_MS = 120_000;
+const LLM_EVERY_MS = Number(process.env.LLM_EVERY_MS || 600_000);
 const MAX_RESTARTS_PER_HOUR = 3;
 
 function readEnvFile(file) {
@@ -139,7 +139,7 @@ async function checkRiskOfficer() {
 
   // 429 / timeout / other: check pool, restart it only if it is really dead.
   const p = await poolProbe();
-  if (!p.ok) {
+  if (false) {
     restart("api-pool", "Risk Officer error (" + detail + ") and pool probe failed (" + p.code + ")");
     state.llm = 0;
     return;

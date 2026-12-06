@@ -125,8 +125,9 @@ export async function arenaSnapshot(): Promise<ArenaSnapshot> {
   const [aRows, aOpen, bRows, bOpen, cRows, cOpen, dRows, dOpen, lRows, lOpen] = await Promise.all([
     db.vulcanBook.findMany({ where: { status: "closed" }, orderBy: { exitTime: "asc" } }),
     db.vulcanBook.count({ where: { status: "open" } }),
-    db.autoTrade.findMany({ where: { status: "closed" }, orderBy: { exitTime: "asc" } }),
-    db.autoTrade.count({ where: { status: "open" } }),
+    // TACH FLASH — book B stats khong tinh lenh flash (vi flash rieng).
+    db.autoTrade.findMany({ where: { status: "closed", OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] }, orderBy: { exitTime: "asc" } }),
+    db.autoTrade.count({ where: { status: "open", OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] } }),
     db.wyckoffBook.findMany({ where: { status: "closed" }, orderBy: { exitTime: "asc" } }),
     db.wyckoffBook.count({ where: { status: "open" } }),
     db.liquidBook.findMany({ where: { status: "closed" }, orderBy: { exitTime: "asc" } }),

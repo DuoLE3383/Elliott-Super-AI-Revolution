@@ -24,7 +24,7 @@ import {
   type PoolResult,
 } from "./llm-pool";
 
-export const LLM_VERDICT_TIMEOUT_MS = 25_000;
+export const LLM_VERDICT_TIMEOUT_MS = 60_000;
 const VERDICT_CACHE_TTL_MS = 15 * 60_000;
 const verdictCache = new Map<string, { verdict: LlmVerdict; expiresAt: number }>();
 export function resetLlmVerdictCacheForTest(): void {
@@ -793,7 +793,7 @@ async function llmReviewDebugUnlocked(
         },
         {
           primary,
-          timeoutMs: Math.min(8000, Math.max(1, deadline - Date.now())),
+          timeoutMs: Math.min(pval("LLM_REVIEW_CALL_TIMEOUT_MS", 45_000), Math.max(1, deadline - Date.now())),
           totalTimeoutMs: Math.max(1, deadline - Date.now()),
           preferFast: true,
           schemaRetry: true,
@@ -922,7 +922,7 @@ export async function llmReview(
   if (s.stakePct > 30) hard.push(`stake ${s.stakePct}% > 30% cap`);
   if (s.leverage > 25) hard.push(`leverage x${s.leverage} > 25 cap`);
   if (hardRegime.includes("down") && s.side === "LONG") hard.push(`BTC regime "${s.btcRegime}" - LONG alt vetoed (code)`);
-  if (hardRegime.includes("up") && s.side === "SHORT") hard.push(`BTC regime "${s.btcRegime}" - SHORT alt vetoed (code)`);
+  // BTC-SHORT-VETO removed 07/12 per user request - SHORT alt cho phep ca khi BTC trend_up
   if (hard.length) {
     console.log(`[llm] ${s.symbol} ${s.interval} | provider=code | verdict=SKIP | reason=${hard[0]} | fallback=none | time=0.0s`);
     return { verdict: "skip", confidence: 1, reasons: hard, ms: 0 };

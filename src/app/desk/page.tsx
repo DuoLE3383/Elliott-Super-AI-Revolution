@@ -1,6 +1,7 @@
 "use client";
 import { LlmMarquee } from "@/components/desk/llm-marquee";
 import { AutodevBox } from "@/components/desk/autodev-box";
+import { FlashBox } from "@/components/desk/flash-box";
 
 import { Analytics } from "@/components/desk/analytics";
 import { PriceChart } from "@/components/desk/chart";
@@ -162,7 +163,7 @@ export default function DeskPage() {
             </span>
             <span className="flex items-center gap-1 rounded-sm border border-emerald-400/30 bg-emerald-400/10 px-1.5 py-0.5 text-emerald-400">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 pulse-dot" />
-              SIM
+              FLASH
             </span>
             <span className="hidden rounded-sm border border-sky-400/30 bg-sky-400/10 px-1.5 py-0.5 text-sky-300 lg:inline">
               MARKET DATA
@@ -174,8 +175,9 @@ export default function DeskPage() {
               FOCUS {focus} · {snap.flow.focusDir}
             </span>
             <span className="rounded-sm border border-amber-400/30 bg-amber-400/10 px-1.5 py-0.5 text-amber-400">
-              AGENTS OPEN {openAgents.length}/12
+              AGENTS OPEN {openAgents.length}
             </span>
+            <FlashBox />
             <AutodevBox />
           </div>
         </div>

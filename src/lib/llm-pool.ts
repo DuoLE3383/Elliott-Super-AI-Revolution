@@ -129,7 +129,18 @@ function nextUtcMidnight(now: number): number {
   return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1, 0, 0, 0);
 }
 
+const LLM_429_CAP_MS = Number(process.env.LLM_429_COOLDOWN_MAX_MS || 300_000);
 export function cooldownFor429(
+  status: number,
+  retryAfterHeader: string | null,
+  bodySnippet: string,
+  failStreak: number,
+  now = Date.now(),
+): number {
+  return Math.min(cooldownFor429Base(status, retryAfterHeader, bodySnippet, failStreak, now), LLM_429_CAP_MS);
+}
+
+function cooldownFor429Base(
   status: number,
   retryAfterHeader: string | null,
   bodySnippet: string,
@@ -154,7 +165,7 @@ export function cooldownFor429(
     return 30_000;
   }
   // backoff mu theo lan dead lien tiep: 60s, 120s, 240s … cap 6h
-  return Math.min(COOLDOWN_MIN_MS * 2 ** Math.max(0, failStreak - 1), COOLDOWN_MAX_MS);
+  return Math.min(COOLDOWN_MIN_MS * 2 ** Math.max(0, failStreak - 1), 5 * 60_000);  // poolprimary: 429 thoang — cap 5p, khong leo thang gio
 }
 
 // ─── Body builder theo flavor ────────────────────────────────────────────────
@@ -327,7 +338,9 @@ export function loopbackTwinBase(chatBase: string): string | null {
 }
 
 export function poolChatMembers(primary: { chatBase: string; model: string; apiKey: string; flavor: PoolFlavor } | null): PoolCandidate[] {
-  // Use only the api-pool on 8888 (it handles models and fallbacks)
+  // PRIMARY-ONLY khi LLM_URL la LiteLLM :8888 — pool tu loai hoac fallback
+  // (zai/gemini trong config.yaml). Khong nem member direct (groq/openrouter/...)
+  // vao duong review — chung canh tranh quota va gay 402/429 ao.
   if (primary && primary.chatBase && primary.chatBase.includes("8888")) {
     return [{ id: "primary", chatBase: primary.chatBase, model: () => primary.model, apiKey: () => primary.apiKey, flavor: primary.flavor, schemaSupport: false, label: "api-pool 8888", isPrimary: true }];
   }
@@ -495,29 +508,23 @@ export async function chatWithPool(
         continue;
       }
       if (res.status === 401 || res.status === 403) {
-        const isLitellm = m.chatBase.includes("8888");
-        const cdAuth = isLitellm ? HEALTH_COOLDOWN_MS : COOLDOWN_MAX_MS;
-        markFail(m.id, cdAuth, `http-${res.status} auth`);
-        console.log(`[llm-pool] ${m.id} ${res.status} auth -> cooldown ${Math.round(cdAuth / 1000)}s${isLitellm ? " (litellm short)" : ""}`);
+        markFail(m.id, COOLDOWN_MAX_MS, `http-${res.status} auth`);
+        console.log(`[llm-pool] ${m.id} ${res.status} auth -> cooldown 6h`);
         continue;
       }
       if (res.status === 404) {
-        const isLitellm404 = m.chatBase.includes("8888");
-        const cd404 = isLitellm404 ? HEALTH_COOLDOWN_MS : 3600_000;
-        markFail(m.id, cd404, "http-404 model");
-        console.log(`[llm-pool] ${m.id} 404 model -> cooldown ${Math.round(cd404 / 1000)}s${isLitellm404 ? " (litellm short)" : ""}`);
+        markFail(m.id, 3600_000, "http-404 model");
+        console.log(`[llm-pool] ${m.id} 404 model -> cooldown 1h`);
         continue;
       }
-      if (res.status >= 500) {
+      if (res.status >= 500 || res.status === 408) {
         markFail(m.id, HEALTH_COOLDOWN_MS, `http-${res.status} server`);
         console.log(`[llm-pool] ${m.id} ${res.status} health cooldown 30s`);
         continue;
       }
-      // 400/422/402: litellm 30s, direct giu 30m — litellm da tu fallback ben trong
-      const isLitellm400 = m.chatBase.includes("8888");
-      const cd400 = isLitellm400 ? HEALTH_COOLDOWN_MS : 1800_000;
-      markFail(m.id, cd400, `http-${res.status}`);
-      console.log(`[llm-pool] ${m.id} ${res.status} -> cooldown ${Math.round(cd400 / 1000)}s${isLitellm400 ? " (litellm short)" : ""}`);
+      // 400/422/…: member this not an payload — cooldown dai, chuyen member
+      markFail(m.id, 1800_000, `http-${res.status}`);
+      console.log(`[llm-pool] ${m.id} ${res.status} -> cooldown 30m`);
       continue;
     } catch (e) {
       const timedOut = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");

@@ -27,7 +27,7 @@ interface ArenaLite {
 
 interface EngineLite {
   cfg: { on: boolean };
-  books?: { a: boolean; c: boolean };
+  books?: { a: boolean; c: boolean; d?: boolean };
   live?: { on: boolean; confirmedAt: number | null; keys: boolean };
   wyckoff?: { breadth: number | null; status: string; tickAt: number };
 }
@@ -39,7 +39,7 @@ interface Props {
   onCfgPatch: (patch: Record<string, unknown>) => void;
   /** bat/tat book B (cfg.on) — dung cho nut START/STOP card B */
   onCfgToggle: (on: boolean) => void;
-  books: { a: boolean; c: boolean };
+  books: { a: boolean; c: boolean; d: boolean };
   onToggleBooks: (patch: { a?: boolean; c?: boolean }) => void;
   onPushToast: (toast: { kind: "entry" | "flip" | "error" | "wy" | "xgb"; text: string }) => void;
 }
@@ -158,7 +158,7 @@ export function StrategyCards({ lang, cfgOn, onCfgPatch, onCfgToggle, books, onT
 
   /** On/tat book — POST sync {books}; toast ket qua. (giu nguyen 0.2.98) */
   const toggleBook = useCallback(
-    async (patch: { a?: boolean; c?: boolean }) => {
+    async (patch: { a?: boolean; c?: boolean; d?: boolean }) => {
       onToggleBooks(patch);
       try {
         const res = await fetch("/api/engine", {

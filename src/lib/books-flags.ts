@@ -9,12 +9,13 @@
 interface BooksFlags {
   a: boolean; // book A — Vulcan/Donchian
   c: boolean; // book C — Wyckoff goc
+  d: boolean; // book D — Liquid (SHORT distribution)
 }
 
 const g = globalThis as { __elliotBooks?: BooksFlags };
 
 function ensure(): BooksFlags {
-  if (!g.__elliotBooks) g.__elliotBooks = { a: true, c: true };
+  if (!g.__elliotBooks) g.__elliotBooks = { a: true, c: true, d: true };
   return g.__elliotBooks;
 }
 
@@ -22,6 +23,7 @@ export function setBooksFlags(patch: Partial<BooksFlags>): void {
   const cur = ensure();
   if (typeof patch.a === "boolean") cur.a = patch.a;
   if (typeof patch.c === "boolean") cur.c = patch.c;
+  if (typeof patch.d === "boolean") cur.d = patch.d;
 }
 
 export function getBooksFlags(): BooksFlags {
@@ -36,4 +38,9 @@ export function bookAOn(): boolean {
 /** So C in progress bat not — false = tick only quan ly exit, not quet entry. */
 export function bookCOn(): boolean {
   return ensure().c;
+}
+
+/** So D in progress bat not — false = engine D chi quan ly exit, not quet entry. */
+export function bookDOn(): boolean {
+  return ensure().d;
 }

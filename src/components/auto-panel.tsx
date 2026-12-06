@@ -35,8 +35,10 @@ function OpenPositionsModalLauncher(props: any) {
       const mv = side === "LONG" ? (mark - entry) / entry : (entry - mark) / entry;
       roi = mv * 100 * Number(o.leverage ?? 1);
     }
+    const groupTag = String((o as any).methodId ?? "") === "flash" ? "FLASH" : ((o as any).book ?? (String(o.id ?? "").startsWith("A-") ? "A" : String(o.id ?? "").startsWith("C-") ? "C" : String(o.id ?? "").startsWith("D-") ? "D" : "B"));
     return {
       id: o.id,
+      group: groupTag,
       book: (o as any).book ?? (String(o.id ?? "").startsWith("A-") ? "A" : String(o.id ?? "").startsWith("C-") ? "C" : String(o.id ?? "").startsWith("D-") ? "D" : "B"),
       symbol: o.symbol,
       side: o.side,
@@ -191,8 +193,8 @@ interface Props {
    *  StrategyCards — nut START/STOP o card B and switch o panel change chung 1 state) */
   cfg: AutoConfig;
   onCfgChange: (patch: Partial<AutoConfig>) => void;
-  /** 0.2.97 — co chien luoc A/C (engine); sync payload also kem books */
-  books: { a: boolean; c: boolean };
+  /** 0.2.97 — co chien luoc A/C/D (engine); sync payload also kem books */
+  books: { a: boolean; c: boolean; d: boolean };
   /** 0.2.98 — false = trang not yet hydrate xong co book tu engine → CHAN sync mount
    *  (do not de co that bang default {a:true,c:true} before when read is trang thai). */
   syncReady?: boolean;
@@ -241,7 +243,7 @@ interface EngineSnap {
   synced: boolean;
   syncedAt: number | null;
   cfg: { on: boolean };
-  books?: { a: boolean; c: boolean };
+  books?: { a: boolean; c: boolean; d?: boolean };
   live?: { on: boolean; confirmedAt: number | null; keys: boolean };
   wyckoff?: { breadth: number | null; status: string; tickAt: number };
   scan: { rows: ScanRow[]; at: number } | null;
@@ -668,7 +670,10 @@ const langRef = useRef(lang);
   };
 
 const capitalNow = (auto as any)?.balance ?? (auto as any)?.equity ?? auto?.capital ?? cfg.capital;
-  const opens = [...(auto?.opens ?? (auto?.open ? [auto.open] : [])), ...booksOpen];
+  // AUTOPOS FLASH HIDE - lenh flash (vi flash rieng) khong hien o Open Positions /auto;
+  // close do flashWatch (server) lo, khong can UI ben day.
+  const opens = [...(auto?.opens ?? (auto?.open ? [auto.open] : [])), ...booksOpen]
+    .filter((o: any) => !String((o as any).methodId ?? "").startsWith("flash"));
   const open = opens[0] ?? null;
   const best = rows.find((r) => r.bias !== "NEUTRAL") ?? rows[0] ?? null;
   // 0.3.2 — san HIEU LUC engine in progress loc (DQF tu hoc or passthrough cfg panel):
@@ -930,7 +935,11 @@ const capitalNow = (auto as any)?.balance ?? (auto as any)?.equity ?? auto?.capi
                   })}
                 </div>
                 {(() => {
-                  const tot = (opens ?? []).reduce((acc: any, o: any) => {
+                  // flash (methodId=flash) la vi flash wallet rieng — khong cong vao
+                  // tong margin/PnL book chinh, hien rieng tag FLASH o dau moi the.
+                  const flashOpens = (opens ?? []).filter((o: any) => String((o as any).methodId ?? "") === "flash");
+                  const mainOpens = (opens ?? []).filter((o: any) => String((o as any).methodId ?? "") !== "flash");
+                  const tot = mainOpens.reduce((acc: any, o: any) => {
                     const tk: any = (tickers as any)?.[o.symbol] ?? (tickers as any)?.[String(o.symbol ?? "").replace("USDT", "")] ?? (tickers as any)?.[String(o.symbol ?? "").replace("USDT", "") + "USDT"];
                     const hasTickerTot = tk != null && (tk?.lastPrice ?? tk?.price ?? tk?.markPrice ?? tk?.mark ?? tk?.last ?? tk?.close) != null;
                     const mark = hasTickerTot ? Number(tk?.lastPrice ?? tk?.price ?? tk?.markPrice ?? tk?.mark ?? tk?.last ?? tk?.close ?? o.entryPrice ?? 0) : Number(o.entryPrice ?? 0);
@@ -952,14 +961,15 @@ const capitalNow = (auto as any)?.balance ?? (auto as any)?.equity ?? auto?.capi
                   return (
                     <div className="mt-3 rounded-xl border border-zinc-800 bg-zinc-950/60 p-3">
                       <div className="flex items-center justify-between">
-                        <span className="text-xs font-semibold text-zinc-300">Total Open Positions ({(opens ?? []).length})</span>
+                        <span className="text-xs font-semibold text-zinc-300">Total Open Positions ({mainOpens.length}){flashOpens.length > 0 && <span className="ml-1.5 rounded border border-amber-400/40 bg-amber-400/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">{flashOpens.length} FLASH</span>}</span>
                         <span className={`font-mono text-xs font-bold ${up ? "text-emerald-400" : "text-rose-400"}`}>{up ? "+" : ""}${tot.pnl.toFixed(2)}{(tot as any).stale > 0 ? ` · MARK STALE ${(tot as any).stale} orders` : ""}</span>
                       </div>
                       {(() => {
-                          const by: Record<string, number> = { A: 0, B: 0, C: 0, D: 0 };
+                          const by: Record<string, number> = { A: 0, B: 0, C: 0, D: 0, F: 0 };
                           for (const o of (opens ?? [])) {
                             const bk = String((o as any).book ?? (o as any).bookId ?? "B").toUpperCase().replace("BOOK", "").trim() || "B";
-                            const key = ["A","B","C","D"].includes(bk) ? bk : "B";
+                            const isFlash = String((o as any).methodId ?? "") === "flash";
+                            const key = isFlash ? "F" : (["A","B","C","D"].includes(bk) ? bk : "B");
                             const tk2: any = (tickers as any)?.[o.symbol] ?? (tickers as any)?.[String(o.symbol ?? "").replace("USDT", "")] ?? (tickers as any)?.[String(o.symbol ?? "").replace("USDT", "") + "USDT"];
                             const mark2 = Number(tk2?.lastPrice ?? tk2?.price ?? tk2?.markPrice ?? tk2?.mark ?? tk2?.last ?? tk2?.close ?? tk2?.bidPrice ?? tk2?.askPrice ?? o.entryPrice ?? 0);
                             const margin2 = marginAmtOf(o, capitalNow);
@@ -995,7 +1005,7 @@ const capitalNow = (auto as any)?.balance ?? (auto as any)?.equity ?? auto?.capi
                                 <span className="font-mono text-white">{UNREALIZED >= 0 ? "+" : ""}${UNREALIZED.toFixed(2)}</span>
                               </div>
                               <div className="rounded-lg bg-zinc-900 px-2 py-1.5 text-center text-xs font-mono text-zinc-300">
-                                PNL {fmt2(totalPnl)} <span className="text-zinc-500">(</span>{fmt2(by.A)}A <span className="text-zinc-500">-</span> {fmt2(by.B)}B <span className="text-zinc-500">-</span> {fmt2(by.C)}C <span className="text-zinc-500">-</span> {fmt2(by.D)}D<span className="text-zinc-500">)</span>
+                                PNL {fmt2(totalPnl)} <span className="text-zinc-500">(</span>{fmt2(by.A)}A <span className="text-zinc-500">-</span> {fmt2(by.B)}B <span className="text-zinc-500">-</span> {fmt2(by.C)}C <span className="text-zinc-500">-</span> {fmt2(by.D)}D{flashOpens.length > 0 && (<><span className="text-zinc-500"> · </span><span className="text-amber-300">{fmt2(by.F)} FLASH</span></>)}<span className="text-zinc-500">)</span>
                               </div>
                             </div>
                           );

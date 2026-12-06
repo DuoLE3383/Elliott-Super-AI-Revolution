@@ -39,8 +39,9 @@ export function TimeSales({ fills }: { fills: FillState[] }) {
       className="flex h-full min-h-0 flex-col overflow-hidden rounded-md border border-white/10 bg-black/75 shadow-[inset_0_0_22px_rgba(0,0,0,0.6)]"
     >
       <div className="flex shrink-0 items-center justify-between border-b border-white/10 bg-white/[0.04] px-2.5 py-1.5">
-        <span className="min-w-0 truncate text-[10px] tracking-wider text-zinc-400">
+        <span className="flex min-w-0 items-center gap-1.5 truncate text-[10px] tracking-wider text-zinc-400">
           time &amp; sales · usdt-m
+          <span className="shrink-0 rounded bg-amber-400/15 px-1 py-px text-[8px] font-bold tracking-[0.14em] text-amber-400">SIM</span>
         </span>
         <span className="shrink-0 text-[8.5px] tracking-[0.16em] text-zinc-500">
           {fills.length} FILLS

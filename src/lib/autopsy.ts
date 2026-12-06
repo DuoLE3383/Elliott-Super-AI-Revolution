@@ -20,6 +20,8 @@
 // fetch/DB/parse only log, not bao gio anh huong trade hay von.
 
 import { db } from "./db";
+import { isFlashMethod } from "./unified-balance";
+// TACH FLASH - flash la vi lab rieng: khong autopsy (LLM + TG) lenh flash.
 import { fetchKlinesDirect } from "./klines-direct";
 import { msgAutopsy } from "./tg-msgs";
 import { effectiveChatId, effectiveToken, tgSendMessage } from "./telegram-store";
@@ -685,7 +687,8 @@ export async function autopsyBackfill(max = 3): Promise<number> {
     // exitTime not null: row "closed" di dang thieu exitTime will not bao gio
     // autopsy is (autopsyClosedTrade skip) — not loai then no chiem cho take:max
     // and block cac trade that new hon toi vo han
-    where: { status: "closed", autopsy: null, exitTime: { not: null } },
+    // TACH FLASH - bo qua row flash (da co autopsy rieng, khong can them).
+    where: { status: "closed", autopsy: null, exitTime: { not: null }, OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] },
     orderBy: { exitTime: "desc" },
     take: max,
   });
@@ -696,7 +699,7 @@ export async function autopsyBackfill(max = 3): Promise<number> {
     if (json) done += 1;
   }
   const left = await db.autoTrade
-    .count({ where: { status: "closed", autopsy: null, exitTime: { not: null } } })
+    .count({ where: { status: "closed", autopsy: null, exitTime: { not: null }, OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] } })
     .catch(() => -1);
   console.log(
     `[autopsy] backfill — ${done}/${rows.length} trades autopsied (backfill)${left >= 0 ? ` · still ${left} trades waiting` : ""}`,

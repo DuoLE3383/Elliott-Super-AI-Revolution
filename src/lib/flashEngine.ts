@@ -1,32 +1,129 @@
-// ─── FLASH engine — lab song song, KHONG dong ma engine chinh ──────────────
+// ─── FLASH engine — lab song song, KHONG dong ma engine chinh ───────────────
 // methodId="flash" tren moi row AutoTrade. Mac dinh OFF: bat bang
 //   curl -X POST localhost:3000/api/flash -H 'content-type: application/json' -d '{"on":true}'
-// Signal EMA 9/21 cross + EMA50 filter (3m/15m) — KHONG dung XGB: data 05/12
-// cho thay prob khong co slope o TF nhanh, nen day la ho chien luoc khac.
-// Stake 1% (FLASH_STAKE), max 3 lenh mo, cooldown 60m sau lenh thua,
-// kill-switch: rolling 20 lenh expectancy <= 0 -> tu OFF. Officer qua
-// /api/llm/review fail-closed (loi/400/khong-go = veto).
+// ─── SIGNAL: XGB DUNG CHUNG TU ENGINE CHINH ────────────────────────────────
+// Doc scan-state.json (loadScanState) — ket qua scan XGB cua engine chinh,
+// khong tu quet EMA nua. Moi chu ky 30s: loc row fresh (<= FLASH_SCAN_TTL_MIN,
+// mac dinh 15'), TF FLASH_TFS (mac dinh "1m"), chi QUAT row co probToward >
+// FLASH_MINPROB (mac dinh 0.80) VA score > FLASH_MINSCORE (mac dinh 60) —
+// quy tac chu: prob > 80 + score > 60 la vao het, tat ca pair, sort giam dan
+// den khi full MAX_OPEN.
+// ─── ENTRY: LEV + SL/TP THEO LOGIC BOOK B (engine chinh) ───────────────────
+// Mirror dung pipeline entry book B (engine.ts 2.2-2.3, BO filter + officer):
+//   tpMode manual -> cfg.slPct/tpPct; dyn -> dynLevelsAtEntry(klines, atrCoef,
+//   RR_TP_RATIO) fail-open ve row.slPct/tpPct; tradeLev = clampLev(dynLeverage(
+//   score, minScore, ATR)); levAdjSlTp (liq-cap) + SL-noise guard >= 0.8x ATR.
+// KHONG officer, KHONG wyckoff/whale/memory gate. KHONG kill-switch (da xoa).
+// Giu: cooldown 60m sau lenh thua cung symbol|tf, hardGate vi-trong
+// (fee inversion + liq vs SL).
+// ─── VON: stake tu VI FLASH (getWallet("flash") = flash-settled - locked) ──
+// Mac dinh 1% vi flash 100K = 1000 USDT/lenh, max 3 lenh mo (FLASH_MAX_OPEN).
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { db } from "./db";
 import { closeTradeDirect } from "./engine";
-import { clampLev, clampStake } from "./params";
+import { clampLev, clampStake, pval, RR_TP_RATIO } from "./params";
+import { getWallet } from "./staking";
+import { loadScanState } from "./scan-state";
+import type { ScanRow } from "./autotrade";
+import { getMarkPrice } from "./mark-price";
+import { engineSnapshot, dynLeverage } from "./engine";
+import { levNormScale, levAdjSlTp } from "./autotrade";
+import { dynLevelsAtEntry } from "./indicators";
+import { fetchKlinesDirect } from "./klines-direct";
 
 const STATE_FILE = process.env.FLASH_STATE_FILE || path.join(os.homedir(), ".elliott-flash-state.json");
-const SYMBOLS = (process.env.FLASH_SYMBOLS || "ETHUSDT,BNBUSDT,SOLUSDT,XRPUSDT,DOGEUSDT,LTCUSDT,ATOMUSDT,TRXUSDT").split(",").map((s) => s.trim()).filter(Boolean);
-const TFS = (process.env.FLASH_TFS || "3m,15m").split(",").map((s) => s.trim()).filter(Boolean);
+const SYMBOLS = (process.env.FLASH_SYMBOLS || "").split(",").map((s) => s.trim()).filter(Boolean);
+const TFS = (process.env.FLASH_TFS || "1m").split(",").map((s) => s.trim()).filter(Boolean);
+const SCAN_TTL_MS = Number(process.env.FLASH_SCAN_TTL_MIN || 15) * 60_000;
+const MIN_PROB = Number(process.env.FLASH_MINPROB || 0.8);
+const MIN_SCORE = Number(process.env.FLASH_MINSCORE || 60);
 const STAKE_PCT = Number(process.env.FLASH_STAKE || 1);
 const MAX_OPEN = Number(process.env.FLASH_MAX_OPEN || 3);
-const LEV = Number(process.env.FLASH_LEV || 10);
 const FEE_PCT = 0.05;
 const COOLDOWN_MIN = 60;
-const KILL_N = 20;
 const METHOD = "flash";
+// --- FLASH AUTODEV - tu tinh chinh slPct/tpPct/lev theo lich su close ---
+// Khong LLM, khong sua code: moi FLASH_TUNE_INTERVAL_MIN phut (mac dinh 120)
+// va it nhat FLASH_TUNE_MIN_NEW lenh close moi (mac dinh 10), doc cac lenh
+// flash closed keo tu lan tune truoc, R = pnlPct/(slPct*lev):
+//   winR < 1.3R & WR < 50%  -> tp nho x0.85 (TP gan hon, de cham hon)
+//   lossR < -1.4R           -> SL rong x1.15 + lev giam x0.85 (fee/gap)
+//   PF >= 1.3 & WR >= 55% & winR >= 1.5R -> tp rong x1.1 (winner chay)
+// He so ghi ~/.elliott-flash-tune.json; flashScan ap truoc hardGate:
+//   sl chi RONG [1.0..1.6], tp hai chieu [0.6..1.6], lev chi GIAM [0.6..1.0].
+// Tat: FLASH_TUNE=0. Xoa file tune = reset ve 1/1/1.
+const TUNE_ON = process.env.FLASH_TUNE !== "0";
+const TUNE_FILE = process.env.FLASH_TUNE_FILE || path.join(os.homedir(), ".elliott-flash-tune.json");
+const TUNE_MIN_NEW = Number(process.env.FLASH_TUNE_MIN_NEW || 10);
+const TUNE_INTERVAL_MS = Number(process.env.FLASH_TUNE_INTERVAL_MIN || 120) * 60_000;
+type Tune = { sl: number; tp: number; lev: number };
+type TuneFile = Tune & { ts: number; lastTs: number; n: number; wr: number; winR: number; lossR: number; pf: number };
+const tuneClamp = (x: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, x));
+function readTune(): Tune {
+  if (!TUNE_ON) return { sl: 1, tp: 1, lev: 1 };
+  try {
+    const f = JSON.parse(fs.readFileSync(TUNE_FILE, "utf8")) as Partial<TuneFile>;
+    return { sl: tuneClamp(Number(f.sl) || 1, 1, 1.6), tp: tuneClamp(Number(f.tp) || 1, 0.6, 1.6), lev: tuneClamp(Number(f.lev) || 1, 0.6, 1) };
+  } catch { return { sl: 1, tp: 1, lev: 1 }; }
+}
+let tuning = false;
+async function flashTune(): Promise<void> {
+  if (!TUNE_ON || tuning) return;
+  tuning = true;
+  try {
+    let prev: TuneFile = { ...readTune(), ts: 0, lastTs: 0, n: 0, wr: 0, winR: 0, lossR: 0, pf: 0 };
+    try { prev = { ...prev, ...(JSON.parse(fs.readFileSync(TUNE_FILE, "utf8")) as Partial<TuneFile>) }; } catch { /* file moi */ }
+    if (Date.now() - prev.ts < TUNE_INTERVAL_MS) return;
+    const rows = await db.autoTrade.findMany({
+      where: { methodId: METHOD, status: "closed", exitTime: { gt: new Date(prev.lastTs || 0) } },
+      select: { pnlPct: true, slPct: true, leverage: true, exitTime: true },
+    });
+    if (rows.length < TUNE_MIN_NEW) return;
+    const R = (t: { pnlPct: number | null; slPct: number; leverage: number }): number => {
+      const d = (Number(t.slPct) || 1) * (Number(t.leverage) || 1);
+      return d > 0 ? (Number(t.pnlPct) || 0) / d : 0;
+    };
+    const wins = rows.filter((t) => (Number(t.pnlPct) || 0) > 0).map(R);
+    const losses = rows.filter((t) => (Number(t.pnlPct) || 0) <= 0).map(R);
+    const avg = (a: number[]): number => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : 0);
+    const winR = avg(wins);
+    const lossR = avg(losses);
+    const wr = wins.length / rows.length;
+    const gp = wins.reduce((s, x) => s + Math.max(0, x), 0);
+    const gl = losses.reduce((s, x) => s + Math.abs(Math.min(0, x)), 0);
+    const pf = gl > 0 ? gp / gl : gp > 0 ? 9.99 : 0;
+    let { sl, tp, lev } = prev;
+    const acts: string[] = [];
+    if (winR > 0 && winR < 1.3 && wr < 0.5) {
+      const o = tp; tp = tuneClamp(tp * 0.85, 0.6, 1.6);
+      if (tp !== o) acts.push("tp " + o.toFixed(2) + "->" + tp.toFixed(2));
+    }
+    if (lossR < -1.4) {
+      const o = sl; sl = tuneClamp(sl * 1.15, 1, 1.6);
+      if (sl !== o) acts.push("sl " + o.toFixed(2) + "->" + sl.toFixed(2));
+      const ol = lev; lev = tuneClamp(lev * 0.85, 0.6, 1);
+      if (lev !== ol) acts.push("lev " + ol.toFixed(2) + "->" + lev.toFixed(2));
+    }
+    if (pf >= 1.3 && wr >= 0.55 && winR >= 1.5) {
+      const o = tp; tp = tuneClamp(tp * 1.1, 0.6, 1.6);
+      if (tp !== o) acts.push("tp " + o.toFixed(2) + "->" + tp.toFixed(2));
+    }
+    const lastTs = rows.reduce((m, t) => Math.max(m, t.exitTime ? +new Date(t.exitTime) : 0), prev.lastTs);
+    const next: TuneFile = { ts: Date.now(), lastTs, n: rows.length, wr: Math.round(wr * 100), winR: Math.round(winR * 100) / 100, lossR: Math.round(lossR * 100) / 100, pf: Math.round(pf * 100) / 100, sl, tp, lev };
+    fs.writeFileSync(TUNE_FILE, JSON.stringify(next));
+    console.log("[flash-tune] n=" + rows.length + " wr=" + next.wr + "% winR=" + next.winR + "R lossR=" + next.lossR + "R pf=" + next.pf + (acts.length ? " -> " + acts.join(", ") : " -> giu nguyen"));
+  } catch (e) {
+    console.error("[flash-tune] error: " + (e instanceof Error ? e.message : e));
+  } finally { tuning = false; }
+}
 
 type FlashState = { on: boolean; autoOff?: string | null; ts?: string };
 export function flashState(): FlashState {
-  try { return JSON.parse(fs.readFileSync(STATE_FILE, "utf8")) as FlashState; } catch { return { on: false }; }
+  // FLASH DEFAULT ON - state file thieu/hong -> ON (yeu cau "bat chap").
+  // FLASH_DEFAULT_ON=0 neu muon quay lai mac dinh OFF.
+  try { return JSON.parse(fs.readFileSync(STATE_FILE, "utf8")) as FlashState; } catch { return { on: process.env.FLASH_DEFAULT_ON !== "0" }; }
 }
 export function setFlashState(on: boolean, autoOff?: string): FlashState {
   const st: FlashState = { on, autoOff: autoOff ?? null, ts: new Date().toISOString() };
@@ -35,142 +132,112 @@ export function setFlashState(on: boolean, autoOff?: string): FlashState {
 }
 const enabled = () => flashState().on === true;
 
-function ema(vals: number[], period: number): number {
-  if (vals.length < period) return NaN;
-  const k = 2 / (period + 1);
-  let e = vals.slice(0, period).reduce((a, b) => a + b, 0) / period;
-  for (let i = period; i < vals.length; i++) e = vals[i] * k + e * (1 - k);
-  return e;
-}
-function atr14(c: { h: number; l: number; c: number }[]): number {
-  const a = c.slice(-15);
-  const trs = a.map((x, i) => (i === 0 ? x.h - x.l : Math.max(x.h - x.l, Math.abs(x.h - a[i - 1].c), Math.abs(x.l - a[i - 1].c))));
-  return trs.reduce((s, v) => s + v, 0) / trs.length;
-}
-async function klines(symbol: string, tf: string, limit = 120) {
-  const r = await fetch("https://fapi.binance.com/fapi/v1/klines?symbol=" + symbol + "&interval=" + tf + "&limit=" + limit);
-  if (!r.ok) throw new Error("klines " + symbol + " " + tf + " HTTP " + r.status);
-  return (await r.json() as any[]).map((k) => ({ o: +k[1], h: +k[2], l: +k[3], c: +k[4] }));
-}
 async function lastPrice(symbol: string): Promise<number> {
-  const r = await fetch("https://fapi.binance.com/fapi/v1/ticker/price?symbol=" + symbol);
-  if (!r.ok) throw new Error("price " + symbol + " HTTP " + r.status);
-  return +(await r.json() as any).price;
+  return getMarkPrice(symbol);
 }
-type Sig = { side: "LONG" | "SHORT"; atr: number; close: number };
-function signal(cs: { c: number }[]): Sig | null {
-  if (cs.length < 60) return null;
-  const closes = cs.map((c) => c.c);
-  const e9 = ema(closes, 9), e21 = ema(closes, 21), e50 = ema(closes, 50);
-  const p9 = ema(closes.slice(0, -1), 9), p21 = ema(closes.slice(0, -1), 21);
-  if (![e9, e21, e50, p9, p21].every(isFinite)) return null;
-  const a = atr14(cs as any);
-  if (!(a > 0)) return null;
-  if (p9 <= p21 && e9 > e21 && e21 > e50) return { side: "LONG", atr: a, close: closes[closes.length - 1] };
-  if (p9 >= p21 && e9 < e21 && e21 < e50) return { side: "SHORT", atr: a, close: closes[closes.length - 1] };
-  return null;
+function probToward(r: ScanRow): number {
+  const p = Number(r.prob ?? 0.5);
+  return r.bias === "LONG" ? p : 1 - p;
 }
-function hardGate(slPct: number, tpPct: number, lev: number, stake: number): string | null {
+function hardGate(slPct: number, tpPct: number, lev: number): string | null {
   if (tpPct * lev - 2 * FEE_PCT * lev <= 0) return "fee inversion";
   if (100 / lev / slPct < 2) return "liq " + (100 / lev / slPct).toFixed(2) + "x beyond SL";
-  if (tpPct / slPct < 1.5) return "rr < 1.5";
-  if (stake > 5) return "stake > 5 cap";
   return null;
 }
-async function officer(sig: Sig, c: { sym: string; tf: string; slPct: number; tpPct: number; lev: number; stake: number }): Promise<boolean> {
-  if (process.env.FLASH_OFFICER === "0") return true;
-  try {
-    const r = await fetch("http://127.0.0.1:3000/api/llm/review", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      signal: AbortSignal.timeout(95_000),
-      body: JSON.stringify({
-        setup: {
-          symbol: c.sym,
-          interval: c.tf,
-          side: sig.side,
-          prob: 0.5,
-          confidence: 0,
-          auc: 0,
-          acc: 0,
-          slPct: c.slPct,
-          tpPct: c.tpPct,
-          atrPct: +((sig.atr / sig.close) * 100).toFixed(3),
-          cGate: "not_applicable",
-          klinesStatus: "fresh",
-          leverage: c.lev,
-          stakePct: c.stake,
-          horizon: 20,
-          samples: 0,
-          track: "FLASH lab engine (methodId=flash): EMA9/21 cross + EMA50 filter, KHONG co model XGB — auc/acc/samples khong ap dung. Officer chi xet position-risk (fee, liq vs SL, RR, stake/lev, BTC-regime), khong veto vi thieu model.",
-        },
-      }),
-    });
-    if (!r.ok) { console.log("[flash] officer " + c.sym + " " + c.tf + ": HTTP " + r.status + " -> fail-closed veto"); return false; }
-    const v = await r.json() as any;
-    if (v?.verdict !== "go") { console.log("[flash] officer " + c.sym + " " + c.tf + ": " + (v?.verdict ?? "?") + " -> veto"); return false; }
-    return true;
-  } catch (e) {
-    console.log("[flash] officer error -> fail-closed veto: " + (e instanceof Error ? e.message : e));
-    return false;
-  }
-}
 async function equity(): Promise<number> {
-  const cs = await db.capitalState.findMany({ orderBy: { updatedAt: "desc" }, take: 1 });
-  return cs[0]?.equity ?? 1000;
+  const w = await getWallet("flash").catch(() => 0);
+  return w > 0 ? w : 100000;
 }
 
 let scanning = false;
+let lastEmptyLog = 0;
 async function flashScan(): Promise<void> {
   if (scanning || !enabled()) return;
   scanning = true;
   try {
+    await flashTune();
     const open = await db.autoTrade.findMany({ where: { methodId: METHOD, status: "open" } });
     if (open.length >= MAX_OPEN) return;
     const closed = await db.autoTrade.findMany({ where: { methodId: METHOD, status: "closed" } });
-    const recent = closed
-      .sort((a, b) => (b.exitTime ? +new Date(b.exitTime) : 0) - (a.exitTime ? +new Date(a.exitTime) : 0))
-      .slice(0, KILL_N);
-    if (recent.length >= KILL_N) {
-      const exp = recent.reduce((s, t) => s + (t.pnlPct ?? 0), 0) / recent.length;
-      if (exp <= 0) {
-        setFlashState(false, "expectancy " + exp.toFixed(2) + "% qua " + recent.length + " lenh");
-        console.log("[flash] KILL-SWITCH: expectancy " + exp.toFixed(2) + "% -> engine OFF");
-        return;
-      }
-    }
+    // KILL-SWITCH DA XOA (yeu cau) - flash khong tu OFF theo expectancy nua.
     const cool = new Map<string, number>();
     for (const t of closed) {
       if ((t.pnlPct ?? 0) <= 0 && t.exitTime) cool.set(t.symbol + "|" + t.interval, +new Date(t.exitTime));
     }
-    for (const tf of TFS) {
-      for (const sym of SYMBOLS) {
-        if (open.length >= MAX_OPEN) return;
-        if (open.some((t) => t.symbol === sym && t.interval === tf)) continue;
-        const lastLoss = cool.get(sym + "|" + tf);
-        if (lastLoss && Date.now() - lastLoss < COOLDOWN_MIN * 60_000) continue;
-        const cs = await klines(sym, tf, 120).catch(() => null);
-        if (!cs) continue;
-        const sig = signal(cs);
-        if (!sig) continue;
-        const slPct = Math.round(1.2 * (sig.atr / sig.close) * 100 * 100) / 100;
-        const tpPct = Math.round(slPct * 2 * 100) / 100;
-        const stake = clampStake(Math.min(STAKE_PCT, 5));
-        const lev = clampLev(LEV);
-        const why = hardGate(slPct, tpPct, lev, stake);
-        if (why) { console.log("[flash] gate " + sym + " " + tf + " " + sig.side + ": " + why); continue; }
-        if (!(await officer(sig, { sym, tf, slPct, tpPct, lev, stake }))) continue;
-        const eq = await equity();
-        const created = await db.autoTrade.create({ data: {
-          id: "flash-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8),
-          symbol: sym, interval: tf, side: sig.side,
-          entryPrice: sig.close, slPct, tpPct,
-          leverage: lev, stakePct: stake, stakeAmt: (eq * stake) / 100,
-          capitalBefore: eq, methodId: METHOD, status: "open",
-        } as any });
-        open.push(created as any);
-        console.log("[flash] OPEN " + sig.side + " " + sym + " " + tf + " @ " + sig.close + " SL " + slPct + "% TP " + tpPct + "% x" + lev + " stake " + stake + "%");
+    const st = loadScanState();
+    const rows = st.scan && Date.now() - st.scan.at <= SCAN_TTL_MS ? st.scan.rows : [];
+    const cands = rows
+      .filter((r) => SYMBOLS.length === 0 || SYMBOLS.includes(r.symbol))
+      .filter((r) => TFS.length === 0 || TFS.includes(r.interval))
+      .filter((r) => probToward(r) > MIN_PROB)
+      .filter((r) => Number(r.score) > MIN_SCORE)
+      .sort((a, b) => probToward(b) - probToward(a));
+    if (cands.length === 0) {
+      if (rows.length > 0 && Date.now() - lastEmptyLog > 600_000) {
+        lastEmptyLog = Date.now();
+        const tfRows = rows.filter((r) => TFS.length === 0 || TFS.includes(r.interval)).length;
+        console.log("[flash] 0 cand — rows " + rows.length + ", TF-match " + tfRows + " (TFS " + (TFS.join("/") || "all") + "), prob>" + MIN_PROB + " & score>" + MIN_SCORE);
       }
+      return;
+    }
+    for (const cand of cands) {
+      if (open.length >= MAX_OPEN) return;
+      if (open.some((t) => t.symbol === cand.symbol && t.interval === cand.interval)) continue;
+      const lastLoss = cool.get(cand.symbol + "|" + cand.interval);
+      if (lastLoss && Date.now() - lastLoss < COOLDOWN_MIN * 60_000) continue;
+      const price = await lastPrice(cand.symbol).catch(() => 0);
+      if (!(price > 0)) continue;
+      // LEV + SL/TP THEO BOOK B — mirror pipeline entry engine chinh (2.2-2.3)
+      let slPct = Math.max(0.3, Number(cand.slPct) || 1);
+      let tpPct = Math.max(slPct * 1.2, Number(cand.tpPct) || slPct * 2);
+      let lev = clampLev(10);
+      try {
+        const c: any = engineSnapshot().cfg;
+        const coef = cand.atrCoef > 0 ? cand.atrCoef : Number(c.atrCoef) || 0;
+        let live: { slPct: number; tpPct: number; atrPct: number } | null = null;
+        if (c.tpMode === "dyn") {
+          try {
+            live = dynLevelsAtEntry(await fetchKlinesDirect(cand.symbol, cand.interval), coef, pval("RR_TP_RATIO", RR_TP_RATIO)) as any;
+          } catch { live = null; }
+        }
+        slPct = c.tpMode === "manual" ? Number(c.slPct) : c.tpMode === "dyn" && live ? live.slPct : Number(cand.slPct);
+        tpPct = c.tpMode === "manual" ? Number(c.tpPct) : c.tpMode === "dyn" && live ? live.tpPct : Number(cand.tpPct);
+        lev = clampLev(dynLeverage(cand.score, Number(c.minScore) || 0, live?.atrPct ?? slPct));
+        const levScale = c.tpMode === "manual" ? 1 : levNormScale(lev);
+        const adj = levAdjSlTp(slPct, tpPct, levScale, lev);
+        let finalSl = adj.slPct;
+        let finalTp = adj.tpPct;
+        if (cand.interval === "5m") {
+          const atrNow5 = live?.atrPct ?? slPct;
+          const slFloor = Math.max(atrNow5 * 2.5, Math.max(0.6, 4 / lev));
+          if (finalSl < slFloor) { const k = slFloor / finalSl; finalSl = slFloor; finalTp = finalTp * k; }
+        }
+        const atrNow = live?.atrPct ?? slPct;
+        if (finalSl < atrNow * 0.8) {
+          console.log("[flash] noise_block " + cand.symbol + " " + cand.interval + " — SL " + finalSl.toFixed(2) + "% < 0.8x ATR " + atrNow.toFixed(2) + "% -> skip");
+          continue;
+        }
+        slPct = finalSl;
+        tpPct = finalTp;
+      } catch { /* fail-open ve row levels + lev 10 */ }
+      // FLASH AUTODEV - ap he so tune: sl chi rong, tp hai chieu, lev chi giam.
+      const tune = readTune();
+      slPct = Math.max(0.3, slPct * tune.sl);
+      tpPct = Math.max(slPct * 1.2, tpPct * tune.tp);
+      lev = clampLev(lev * tune.lev);
+      const stake = clampStake(STAKE_PCT);
+      const why = hardGate(slPct, tpPct, lev);
+      if (why) { console.log("[flash] gate " + cand.symbol + " " + cand.interval + " " + cand.bias + ": " + why); continue; }
+      const eq = await equity();
+      const created = await db.autoTrade.create({ data: {
+        id: "flash-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8),
+        symbol: cand.symbol, interval: cand.interval, side: cand.bias,
+        entryPrice: price, slPct, tpPct,
+        leverage: lev, stakePct: stake, stakeAmt: (eq * stake) / 100,
+        capitalBefore: eq, methodId: METHOD, status: "open",
+      } as any });
+      open.push(created as any);
+      console.log("[flash] OPEN(xgb " + probToward(cand).toFixed(3) + ") " + cand.bias + " " + cand.symbol + " " + cand.interval + " @ " + price + " SL " + slPct + "% TP " + tpPct + "% x" + lev + " stake " + stake + "%");
     }
   } catch (e) {
     console.error("[flash] scan error: " + (e instanceof Error ? e.message : e));
@@ -223,5 +290,5 @@ export function flashBoot(): void {
   booted = true;
   setInterval(() => void flashScan(), 30_000);
   setInterval(() => void flashWatch(), 10_000);
-  if (enabled()) console.log("[flash] booted ON — " + SYMBOLS.length + " symbols, tf " + TFS.join("/") + ", stake " + STAKE_PCT + "%, maxOpen " + MAX_OPEN);
+  if (enabled()) console.log("[flash] booted ON(bookb) — floor " + MIN_PROB + ", score " + MIN_SCORE + ", TF " + (TFS.join("/") || "all") + ", lev+SL/TP bookB, stake " + STAKE_PCT + "% vi flash, maxOpen " + MAX_OPEN + ", ttl " + (SCAN_TTL_MS / 60_000) + "p");
 }

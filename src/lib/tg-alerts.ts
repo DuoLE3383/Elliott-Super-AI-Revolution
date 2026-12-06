@@ -18,7 +18,7 @@ import { type AutoState, type AutoTradeRow } from "./autotrade";
 import { readAutoState } from "./autostate";
 import { effectiveChatId, effectiveToken, tgSendMessage } from "./telegram-store";
 import { msgClose, msgDrawdown, msgLossStreak } from "./tg-msgs";
-import { readUnifiedSettled } from "./unified-balance";
+import { isFlashMethod, readUnifiedSettled } from "./unified-balance";
 
 /** cac loai tin has the is TAT qua TG_MUTE (alert nam outside danh sach this) */
 export type TgMuteCat = "near" | "veto" | "autopsy" | "scan" | "close";
@@ -144,7 +144,8 @@ export async function notifyClosed(closed: AutoTradeRow): Promise<void> {
     // Unified dry-run Balance (settled wallet, all paper books) — same number
     // /api/capital reports when no position is open. Live Balance comes from
     // the Binance API call, never from this helper.
-    const unified = await readUnifiedSettled().catch(() => null);
+    const closeScope = isFlashMethod((closed as any).methodId) ? "flash" : "main";
+    const unified = await readUnifiedSettled(closeScope).catch(() => null);
     const balAfter = unified?.balance ?? st.capital ?? (closed.capitalAfter ?? 0);
     // Delta chuan single-ledger (S × pnlPct/100, fallback chuoi co that);
     // NaN → giu 0 nhu hanh vi old — balBefore only phu vu cho nguong dd.
@@ -160,7 +161,11 @@ export async function notifyClosed(closed: AutoTradeRow): Promise<void> {
       // "Net ROI" nhảy âm giả (6 lệnh force ×10% → hiện -38.91% trong khi equity
       // thật +0.18%). unified vẫn dùng cho balAfter (số cash chuẩn).
       await tgSendMessage(
-        msgClose(closed, st.stats.closed, st.stats.winRate, st.stats.netPnlPct, balAfter),
+        msgClose(closed,
+          closeScope === "flash" && unified ? unified.closed : st.stats.closed,
+          closeScope === "flash" && unified ? unified.winRate : st.stats.winRate,
+          closeScope === "flash" && unified ? unified.netPnlPct : st.stats.netPnlPct,
+          balAfter),
         "HTML",
       );
     }

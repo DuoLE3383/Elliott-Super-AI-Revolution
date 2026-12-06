@@ -15,13 +15,39 @@ export interface UnifiedSettled {
 }
 
 const r2 = (x: number): number => Math.round(x * 100) / 100;
-const SETTLED_ID = "wallet-settled";
 
-async function sumClosedDelta(): Promise<{ delta: number; closed: number; wins: number }> {
+// ─── Ledger scopes — flash wallet tách khỏi dry-run chính ───
+// main : start "wallet"  + free "wallet-settled" (mọi book, TRỪ lệnh flash*)
+// flash: start "flash"   + free "flash-settled"  (chỉ AutoTrade methodId flash*)
+// Khi bật LIVE, ví thật là Binance live wallet (LiveBook + binance-live keys).
+export type LedgerScope = "main" | "flash";
+const SCOPES = {
+  main: { start: "wallet", settled: "wallet-settled" },
+  flash: { start: "flash", settled: "flash-settled" },
+} as const;
+const FLASH_PREFIX = "flash";
+const FLASH_START = 100000;
+/** methodId có thuộc ví flash không (prefix "flash") — dùng chung cho stake/settle/close. */
+export const isFlashMethod = (m?: string | null): boolean => typeof m === "string" && m.startsWith(FLASH_PREFIX);
+
+async function sumClosedDelta(scope: LedgerScope = "main"): Promise<{ delta: number; closed: number; wins: number }> {
   // H8 — delta tung closed trade = stakeAmt × pnlPct/100 (single ledger: S khoa luc
   // open, ROI above S). Chuoi capitalBefore/capitalAfter already dead after migration —
   // dung no is delta luon = 0 and syncsettle keo balance ve start gia.
   let delta = 0, closed = 0, wins = 0;
+  if (scope === "flash") {
+    const rows: any[] = await db.autoTrade.findMany({
+      where: { status: "closed", methodId: { startsWith: FLASH_PREFIX } },
+      select: { stakeAmt: true, pnlPct: true },
+    });
+    for (const r of rows) {
+      const s = Number(r.stakeAmt ?? 0);
+      const v = Number(r.pnlPct ?? NaN);
+      if (Number.isFinite(v)) { closed++; if (v > 0) wins++; }
+      if (s > 0 && Number.isFinite(v)) delta += (s * v) / 100;
+    }
+    return { delta, closed, wins };
+  }
   const books = [
     { model: "vulcanBook", pct: "roePct" },
     { model: "autoTrade", pct: "pnlPct" },
@@ -31,7 +57,9 @@ async function sumClosedDelta(): Promise<{ delta: number; closed: number; wins: 
   for (const { model, pct } of books) {
     try {
       const rows: any[] = await (db as any)[model].findMany({
-        where: { status: "closed" },
+        where: model === "autoTrade"
+          ? { status: "closed", OR: [{ methodId: null }, { NOT: { methodId: { startsWith: FLASH_PREFIX } } }] }
+          : { status: "closed" },
         select: { stakeAmt: true, [pct]: true },
       });
       for (const r of rows) {
@@ -45,57 +73,61 @@ async function sumClosedDelta(): Promise<{ delta: number; closed: number; wins: 
   return { delta, closed, wins };
 }
 
-export async function syncSettledWallet(): Promise<number> {
-  const wallet = await db.dryRunState.findUnique({ where: { id: "wallet" } }).catch(() => null);
-  const start = wallet?.capital ?? 1000;
-  const { delta } = await sumClosedDelta();
+export async function syncSettledWallet(scope: LedgerScope = "main"): Promise<number> {
+  const ids = SCOPES[scope];
+  const wallet = await db.dryRunState.findUnique({ where: { id: ids.start } }).catch(() => null);
+  const start = wallet?.capital ?? (scope === "flash" ? FLASH_START : 1000);
+  const { delta } = await sumClosedDelta(scope);
   const balance = r2(start + delta);
   await db.dryRunState.upsert({
-    where: { id: SETTLED_ID },
-    create: { id: SETTLED_ID, capital: balance, resetAt: new Date(), note: "settled" },
+    where: { id: ids.settled },
+    create: { id: ids.settled, capital: balance, resetAt: new Date(), note: "settled" },
     update: { capital: balance, note: "settled" },
   }).catch(() => null);
   return balance;
 }
 
-export async function bumpSettledWallet(delta: number): Promise<void> {
+export async function bumpSettledWallet(delta: number, scope: LedgerScope = "main"): Promise<void> {
   if (!Number.isFinite(delta) || delta === 0) return;
   // H4 — row thieu then sync tu lich su TRUOC roi still ap delta; before here ham
   // return som and BO nguyen delta in progress goi (stake not khoa / close not cong
   // tien). Error DB not con is nuot: caller (settle path) will thay and hoan trade.
-  const existing = await db.dryRunState.findUnique({ where: { id: SETTLED_ID } }).catch(() => null);
-  if (!existing) await syncSettledWallet();
+  const ids = SCOPES[scope];
+  const existing = await db.dryRunState.findUnique({ where: { id: ids.settled } }).catch(() => null);
+  if (!existing) await syncSettledWallet(scope);
   await db.dryRunState.update({
-    where: { id: SETTLED_ID },
+    where: { id: ids.settled },
     data: { capital: { increment: r2(delta) } },
   });
 }
 
-export async function resetSettledWallet(to: number): Promise<void> {
+export async function resetSettledWallet(to: number, scope: LedgerScope = "main"): Promise<void> {
+  const ids = SCOPES[scope];
   await db.dryRunState.upsert({
-    where: { id: SETTLED_ID },
-    create: { id: SETTLED_ID, capital: r2(to), resetAt: new Date(), note: "settled" },
+    where: { id: ids.settled },
+    create: { id: ids.settled, capital: r2(to), resetAt: new Date(), note: "settled" },
     update: { capital: r2(to), resetAt: new Date(), note: "settled" },
   }).catch(() => null);
 }
 
-export async function readUnifiedSettled(): Promise<UnifiedSettled> {
-  const wallet = await db.dryRunState.findUnique({ where: { id: "wallet" } }).catch(() => null);
-  const start = wallet?.capital ?? 1000;
-  const settled = await db.dryRunState.findUnique({ where: { id: SETTLED_ID } }).catch(() => null);
+export async function readUnifiedSettled(scope: LedgerScope = "main"): Promise<UnifiedSettled> {
+  const ids = SCOPES[scope];
+  const wallet = await db.dryRunState.findUnique({ where: { id: ids.start } }).catch(() => null);
+  const start = wallet?.capital ?? (scope === "flash" ? FLASH_START : 1000);
+  const settled = await db.dryRunState.findUnique({ where: { id: ids.settled } }).catch(() => null);
   let balance: number;
   let closed = 0, wins = 0;
   if (settled) {
     balance = r2(settled.capital ?? start);
-    const s = await sumClosedDelta().catch(() => ({ delta: 0, closed: 0, wins: 0 }));
+    const s = await sumClosedDelta(scope).catch(() => ({ delta: 0, closed: 0, wins: 0 }));
     closed = s.closed; wins = s.wins;
   } else {
-    const s = await sumClosedDelta();
+    const s = await sumClosedDelta(scope);
     balance = r2(start + s.delta);
     closed = s.closed; wins = s.wins;
     await db.dryRunState.upsert({
-      where: { id: SETTLED_ID },
-      create: { id: SETTLED_ID, capital: balance, resetAt: new Date(), note: "settled" },
+      where: { id: ids.settled },
+      create: { id: ids.settled, capital: balance, resetAt: new Date(), note: "settled" },
       update: { capital: balance, note: "settled" },
     }).catch(() => null);
   }
@@ -107,11 +139,20 @@ export async function readUnifiedSettled(): Promise<UnifiedSettled> {
 // ledger because not con ai write capitalBefore → guard "het von" of engine thanh
 // dead code (H1 nua hai). Locked = tong stakeAmt trade open above ca 4 book,
 // dung chung cho staking.getLocked and engine guard.
-export async function sumOpenStakeAmt(): Promise<number> {
+export async function sumOpenStakeAmt(scope: LedgerScope = "main"): Promise<number> {
   let locked = 0;
-  const models = ["autoTrade", "vulcanBook", "wyckoffBook", "liquidBook"] as const;
+  const models = scope === "flash"
+    ? ["autoTrade"] as const
+    : ["autoTrade", "vulcanBook", "wyckoffBook", "liquidBook"] as const;
   for (const model of models) {
-    const rows: any[] = await (db as any)[model].findMany({ where: { status: "open" }, select: { stakeAmt: true } });
+    const rows: any[] = await (db as any)[model].findMany({
+      where: scope === "flash"
+        ? { status: "open", methodId: { startsWith: FLASH_PREFIX } }
+        : model === "autoTrade"
+          ? { status: "open", OR: [{ methodId: null }, { NOT: { methodId: { startsWith: FLASH_PREFIX } } }] }
+          : { status: "open" },
+      select: { stakeAmt: true },
+    });
     for (const r of rows) {
       const s = Number(r.stakeAmt ?? 0);
       if (Number.isFinite(s) && s > 0) locked += s;
@@ -119,12 +160,58 @@ export async function sumOpenStakeAmt(): Promise<number> {
   }
   return Math.round(locked * 100) / 100;
 }
-export async function getLockedMargin(): Promise<number> {
-  return sumOpenStakeAmt();
+export async function getLockedMargin(scope: LedgerScope = "main"): Promise<number> {
+  return sumOpenStakeAmt(scope);
 }
-export async function getWalletSnapshot(): Promise<{ settled: number; locked: number; available: number }> {
-  const s = await readUnifiedSettled().catch(() => null);
-  const settled = s ? s.balance : 1000;
-  const locked = await getLockedMargin().catch(() => 0);
+export async function getWalletSnapshot(scope: LedgerScope = "main"): Promise<{ settled: number; locked: number; available: number }> {
+  const s = await readUnifiedSettled(scope).catch(() => null);
+  const settled = s ? s.balance : (scope === "flash" ? FLASH_START : 1000);
+  const locked = await getLockedMargin(scope).catch(() => 0);
   return { settled, locked, available: Math.round((settled - locked) * 100) / 100 };
+}
+
+// ─── Tách ví flash khỏi main — CHẠY 1 LẦN, idempotent ───
+// flash-settled = 1000 + Σ delta lệnh flash* closed; main wallet-settled bị trừ
+// lại đúng phần đó → main_mới + flash = main_cũ + 1000 (vốn flash mới).
+export async function splitFlashLedger(): Promise<{ ok: boolean; alreadySplit: boolean; flashSettled: number; flashDelta: number; flashOpen: number; rebased: boolean }> {
+  const existing = await db.dryRunState.findUnique({ where: { id: SCOPES.flash.settled } }).catch(() => null);
+  const agg = await sumClosedDelta("flash");
+  const flashOpen = await sumOpenStakeAmt("flash");
+  // alreadySplit CHỈ khi row là kết quả split thật (note "flash-split") — nếu
+  // flash-settled tự được tạo sớm bởi readUnifiedSettled (note "settled", ví dụ
+  // ai đó GET /api/flash/wallet trước khi split) thì vẫn PHẢI rebase main,
+  // nếu không main còn giữ phần delta flash → double count.
+  if (existing && existing.note === "flash-split") {
+    const flashRows = await db.autoTrade.count({ where: { methodId: { startsWith: FLASH_PREFIX } } }).catch(() => -1);
+    if (flashRows === 0 && r2(existing.capital ?? FLASH_START) !== FLASH_START) {
+      await db.dryRunState.update({ where: { id: SCOPES.flash.settled }, data: { capital: FLASH_START } });
+      await db.dryRunState.upsert({
+        where: { id: SCOPES.flash.start },
+        create: { id: SCOPES.flash.start, capital: FLASH_START, resetAt: new Date(), note: "flash-start" },
+        update: { capital: FLASH_START },
+      }).catch(() => null);
+      return { ok: true, alreadySplit: true, flashSettled: FLASH_START, flashDelta: 0, flashOpen: 0, rebased: true };
+    }
+    return { ok: true, alreadySplit: true, flashSettled: r2(existing.capital ?? FLASH_START), flashDelta: agg.delta, flashOpen, rebased: false };
+  }
+  await db.dryRunState.upsert({
+    where: { id: SCOPES.flash.start },
+    create: { id: SCOPES.flash.start, capital: FLASH_START, resetAt: new Date(), note: "flash-start" },
+    update: {},
+  }).catch(() => null);
+  // trừ cả stake đang mở (mở đã trừ khỏi settled) → free đúng sau split bất kể
+  // thời điểm gọi (lý tưởng: split ngay sau deploy, trước lệnh flash* đầu tiên).
+  const flashSettled = r2(FLASH_START + agg.delta - flashOpen);
+  await db.dryRunState.upsert({
+    where: { id: SCOPES.flash.settled },
+    create: { id: SCOPES.flash.settled, capital: flashSettled, resetAt: new Date(), note: "flash-split" },
+    update: { capital: flashSettled, note: "flash-split" },
+  });
+  const mainRow = await db.dryRunState.findUnique({ where: { id: SCOPES.main.settled } }).catch(() => null);
+  let rebased = false;
+  if (mainRow) {
+    await bumpSettledWallet(-agg.delta, "main");
+    rebased = true;
+  }
+  return { ok: true, alreadySplit: false, flashSettled, flashDelta: agg.delta, flashOpen, rebased };
 }

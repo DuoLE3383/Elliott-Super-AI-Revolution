@@ -10,8 +10,9 @@ import type { LlmVerdict } from "./llm";
 const HR = "━━━━━━━━━━━━━━━━━━";
 
 /** Book code + emoji — same colours as the position cards (A amber, B cyan, C violet, D emerald). */
-const BOOK_ICON: Record<string, string> = { A: "⚛️", B: "☯️", C: "♒️", D: "☪️" };
-export const bookCode = (r: { book?: string | null }): string => (r.book ?? "B").toUpperCase();
+const BOOK_ICON: Record<string, string> = { A: "⚛️", B: "☯️", C: "♒️", D: "☪️" , FLASH: "⚡️" };
+export const bookCode = (r: { book?: string | null; methodId?: string | null }): string =>
+  typeof r.methodId === "string" && r.methodId.startsWith("flash") ? "FLASH" : (r.book ?? "B").toUpperCase();
 
 /**
  * Header shared by every trade message: icon + event, then symbol · book · timeframe · side.
@@ -20,7 +21,7 @@ export const bookCode = (r: { book?: string | null }): string => (r.book ?? "B")
 export const buildTradeHeader = (
   icon: string,
   event: string,
-  r: { symbol: string; interval: string; side: string; book?: string | null },
+  r: { symbol: string; interval: string; side: string; book?: string | null; methodId?: string | null },
 ): string[] => [
   `${icon} <b>${event}</b>`,
   `${BOOK_ICON[bookCode(r)] ?? "☯️"} <b>#${escHtml(r.symbol)}</b> · ${bookCode(r)} · ${r.interval} · ${sideTxt(r.side)}`,

@@ -44,12 +44,15 @@ export function AutoPositions(props: any) {
       <CardContent className="space-y-3 px-3 pt-0">
         {/* ── TOM TAT HIEU SUAT — donut + 4 hang stats (kieu mockup, so that) ── */}
         {(() => {
-          const nOpen = opens.length;
-          const longs = opens.filter((o: any) => o.side === "LONG");
-          const shorts = opens.filter((o: any) => o.side !== "LONG");
+          // flash (methodId=flash) la vi flash wallet rieng — khong cong vao
+          // tom tat hieu suat book chinh (Open/LONG/SHORT/uPnL/donut).
+          const mainOpens = opens.filter((o: any) => String((o as any).methodId ?? "") !== "flash");
+          const nOpen = mainOpens.length;
+          const longs = mainOpens.filter((o: any) => o.side === "LONG");
+          const shorts = mainOpens.filter((o: any) => o.side !== "LONG");
           const marginOf = (o: any) => marginAmtOf(o, capitalNow);
           let upnl = 0, marginSum = 0, roiWeighted = 0;
-          for (const o of opens) {
+          for (const o of mainOpens) {
             const margin = marginOf(o);
             const mark = tickers[o.symbol]?.price ?? o.entryPrice;
             const move = o.side === "SHORT" ? (o.entryPrice - mark) / o.entryPrice : (mark - o.entryPrice) / o.entryPrice;
@@ -107,7 +110,7 @@ export function AutoPositions(props: any) {
                   const etRaw = open.entryTime ?? open.openedAt ?? open.createdAt ?? null;
                   const et = etRaw ? new Date(etRaw) : null;
                   const mins = et ? Math.max(0, Math.floor((Date.now() - et.getTime()) / 60000)) : null;
-                  const book = open.book ?? "B";
+                  const book = String((open as any).methodId ?? "") === "flash" ? "FLASH" : (open.book ?? "B");
                   const mark = tickers[open.symbol]?.price ?? open.entryPrice;
                   const mv = open.side === "SHORT" ? (open.entryPrice - mark) / open.entryPrice : (mark - open.entryPrice) / open.entryPrice;
                   const roi = mv * open.leverage * 100;
@@ -116,7 +119,7 @@ export function AutoPositions(props: any) {
                   return (
                     <div className="mb-0.5 space-y-0.5">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className={`rounded px-1.5 py-0.5 font-mono text-xs font-bold ${book === "A" ? "bg-violet-950/70 text-violet-300" : book === "C" ? "bg-amber-950/70 text-amber-300" : book === "D" ? "bg-emerald-950/70 text-emerald-300" : "bg-sky-950/70 text-sky-300"}`}>{book}</span>
+                        <span className={`rounded px-1.5 py-0.5 font-mono text-xs font-bold ${book === "FLASH" ? "bg-fuchsia-950/70 text-fuchsia-300" : book === "A" ? "bg-violet-950/70 text-violet-300" : book === "C" ? "bg-amber-950/70 text-amber-300" : book === "D" ? "bg-emerald-950/70 text-emerald-300" : "bg-sky-950/70 text-sky-300"}`}>{book}</span>
                         <span className="font-mono text-sm font-bold text-zinc-100">{open.symbol}</span>
                         <span className={`rounded px-1.5 py-0.5 font-mono text-xs font-bold ${open.side === "LONG" ? "bg-emerald-950/70 text-emerald-300" : "bg-rose-950/70 text-rose-300"}`}>{open.side}</span>
                         <span className="font-mono text-xs text-zinc-400">{open.interval}</span>

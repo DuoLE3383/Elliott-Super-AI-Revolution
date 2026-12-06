@@ -16,6 +16,7 @@ import { buildTradeHeader } from "./tg-msgs";
 import { readUnifiedSettled } from "./unified-balance";
 import { stake as stakeFromWallet, settle as settleToWallet } from "./staking";
 import { liquidationClampPnl } from "./liquidation";
+import { bookDOn } from "./books-flags";
 
 // Pair fetch tu pair scan / Universe — KHONG hardcode, KHONG fallback.
 // startLiquidEngine(symbols: string[]) nhan symbols tu scheduler, scan fail -> STANDBY.
@@ -161,6 +162,10 @@ export async function startLiquidEngine(symbols: string[]) {
         }
       }
     } catch {}
+    if (!bookDOn()) {
+      _liquidStatus = { state: "STANDBY", reason: "book D OFF - chi quan ly exit lenh mo", lastScan: new Date().toISOString() };
+      return;
+    }
     let breadth: number | null = null;
     try { const b: any = await (breadthPct as any)(list); breadth = b?.pct ?? null; } catch { breadth = null; }
     // Breadth intraday + BTC trend — compute 1 lan/scan, dung cho ca 3 khung

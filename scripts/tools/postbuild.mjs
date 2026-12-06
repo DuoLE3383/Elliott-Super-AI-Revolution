@@ -55,6 +55,16 @@ function stripMaps(dir) {
   return n;
 }
 
+// ENV COPY - standalone server.js goi process.chdir(__dirname) nen runtime cwd
+// la .next/standalone; @next/env chi load .env tu do, khong doc .env goc.
+// Khong copy thi moi bien moi them vao .env sau build deu bi bo qua.
+const ENV_SRC = path.join(ROOT, ".env");
+const ENV_DST = path.join(STANDALONE, ".env");
+if (existsSync(ENV_SRC)) {
+  cpSync(ENV_SRC, ENV_DST);
+  console.log("[postbuild] copied .env -> .next/standalone/.env (runtime env cua standalone server)");
+}
+
 const maps = stripMaps(STANDALONE) + stripMaps(path.join(ROOT, ".next", "static"));
 console.log(`[postbuild] removed ${maps} sourcemap(s)`);
 

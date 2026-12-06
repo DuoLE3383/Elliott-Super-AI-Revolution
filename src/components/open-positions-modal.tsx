@@ -3,6 +3,8 @@
 export interface OpenPositionItem {
   id?: string;
   book?: string;
+  /** nhom vi the — FLASH | A | B | C | D (tag hien o dau moi the) */
+  group?: string;
   symbol: string;
   side?: string;
   timeframe?: string;
@@ -108,6 +110,7 @@ export function OpenPositionsModal({
                 <div key={pos.id ?? `${pos.symbol}-${i}`} className="rounded-xl border border-[#24242c] bg-[#16161c] p-3.5 space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
+                      {pos.group && <span className={`rounded border px-1.5 py-0.5 text-[10px] font-bold tracking-wide ${pos.group === "FLASH" ? "border-amber-400/40 bg-amber-400/15 text-amber-300" : "border-sky-400/30 bg-sky-400/10 text-sky-300"}`}>{pos.group}</span>}
                       <span className="font-mono text-sm font-bold text-white">{pos.symbol}</span>
                       <span className={`rounded px-1.5 py-0.5 text-xs font-bold uppercase ${isLong ? "bg-emerald-400/15 text-emerald-400" : "bg-rose-400/15 text-rose-400"}`}>{pos.side}</span>
                       {pos.timeframe && <span className="text-xs text-[#8b8b94]">{pos.timeframe}</span>}
@@ -214,6 +217,7 @@ export function OpenPositionsModal({
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
+                      {pos.group && <span className={`rounded border px-1.5 py-0.5 text-[10px] font-bold tracking-wide ${pos.group === "FLASH" ? "border-amber-400/40 bg-amber-400/15 text-amber-300" : "border-sky-400/30 bg-sky-400/10 text-sky-300"}`}>{pos.group}</span>}
                       <span className="font-mono text-sm font-bold text-white">
                         {pos.symbol}
                       </span>

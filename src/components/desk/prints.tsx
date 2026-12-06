@@ -18,8 +18,8 @@ export function Prints({ fills }: { fills: FillState[] }) {
     >
       <div className="flex shrink-0 items-center justify-between border-b border-white/10 bg-white/[0.04] px-2.5 py-1.5">
         <span className="flex items-center gap-1.5 text-[10px] tracking-wider text-zinc-400">
-          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 pulse-dot" />
-          live
+          <span className="h-1.5 w-1.5 rounded-full bg-amber-400 pulse-dot" />
+          sim
         </span>
         <span className="shrink-0 text-[8.5px] tracking-[0.16em] text-zinc-500">
           {fills.length} PRINTS

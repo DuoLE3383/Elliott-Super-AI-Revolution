@@ -54,12 +54,18 @@ export async function POST(req: NextRequest) {
   try {
     switch (body.action) {
       case "sync": {
+        // STOP ALL khong bi tab ambient hoi sinh: `on` trong cfg object tu sync
+        // thong thuong (AutoPanel mount/change, /ai 60s, dashboard) bi BO QUA —
+        // chi chap nhan `on` tuyen minh o top-level body (setAll + toggle B).
+        const cfgIn: Record<string, unknown> = body.cfg && typeof body.cfg === "object" ? { ...(body.cfg as Record<string, unknown>) } : {};
+        delete cfgIn.on;
+        if (typeof body.on === "boolean") cfgIn.on = body.on;
         syncEngine({
-          cfg: body.cfg as Partial<AutoConfig> | undefined,
+          cfg: Object.keys(cfgIn).length > 0 ? (cfgIn as Partial<AutoConfig>) : undefined,
           settings: body.settings as Partial<EngineSettings> | undefined,
           pairs: Array.isArray(body.pairs) ? (body.pairs as string[]) : undefined,
           leverage: typeof body.leverage === "number" ? body.leverage : undefined,
-          books: body.books && typeof body.books === "object" ? (body.books as { a?: boolean; c?: boolean }) : undefined,
+          books: body.books && typeof body.books === "object" ? (body.books as { a?: boolean; c?: boolean; d?: boolean }) : undefined,
         });
         return NextResponse.json({ ok: true });
       }

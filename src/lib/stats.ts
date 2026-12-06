@@ -18,7 +18,9 @@ import { fetchBinance } from "@/lib/bfetch";
 import { db } from "@/lib/db";
 import { engineSnapshot } from "@/lib/engine";
 import { readAutoState } from "@/lib/autostate";
-import { readUnifiedSettled } from "@/lib/unified-balance";
+import { readUnifiedSettled, isFlashMethod } from "@/lib/unified-balance";
+// TACH FLASH — flash la vi lab rieng (settle o flash-settled): khong tinh
+// vao ledger book B cua /auto tiles + strategy cards + /stats.
 import { comboStats, isTradeable, type ScanRow } from "@/lib/autotrade";
 import { readDqfFile, DQF_MIN_N, type DqfBand } from "@/lib/dqf";
 import { outcomeOf, type XgbBiasRow } from "@/lib/history";
@@ -1063,7 +1065,10 @@ export async function buildStatsSnapshot(): Promise<StatsSnapshot> {
         for (const b of books) {
           let pc = 0, w = 0, c = 0;
           try {
-            const br: any[] = await (db as any)[b.model].findMany({ take: 5000, orderBy: { createdAt: "asc" } });
+            // TACH FLASH — book B (autoTrade) loai row methodId=flash.
+            const br: any[] = await (db as any)[b.model].findMany(b.model === "autoTrade"
+              ? { where: { OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] }, take: 5000, orderBy: { createdAt: "asc" } }
+              : { take: 5000, orderBy: { createdAt: "asc" } });
             for (const r of br) {
               if (r.status === "closed" || r.exitPrice != null) {
                 const pct = Number(r.pnlPct ?? r.roePct ?? NaN);
@@ -1091,7 +1096,8 @@ export async function buildStatsSnapshot(): Promise<StatsSnapshot> {
           const stake = Number.isFinite(stakeRaw) && stakeRaw > 0 ? stakeRaw : 10; // VulcanBook co not luu stake → 10% (VULCAN_STAKE_PCT)
           return 0; // stake/unstake only: no capitalBefore fallback // not doan — trade not do is margin then not gop open PnL
         };
-        for (const x of allOpens as any[]) {
+        const ledgerOpens = (allOpens as any[]).filter((x) => !isFlashMethod(x.methodId));
+        for (const x of ledgerOpens) {
           const m = marginOfL(x);
           if (!(m > 0)) continue;
           const px = priceMap[x.symbol] ?? Number((x as any).markPrice ?? (x as any).lastPrice ?? NaN);
@@ -1108,7 +1114,7 @@ export async function buildStatsSnapshot(): Promise<StatsSnapshot> {
         // Wallet start from DryRunState "wallet": one paper wallet across A-D, not a hard-coded 2000.
         const walletRow = await db.dryRunState.findUnique({ where: { id: "wallet" } }).catch(() => null);
         const totalStart = walletRow?.capital ?? 1000;
-        return { perBook, totalStart, pnlClosed, pnlOpen, totalPnl: Math.round((pnlClosed+pnlOpen)*100)/100, totalEquity: Math.round((totalStart+pnlClosed+pnlOpen)*100)/100, wins, closed, open: (allOpens as any[]).length, winRate: closed ? wins/closed*100 : 0, netRoiClosed: totalStart ? pnlClosed/totalStart*100 : 0 };
+        return { perBook, totalStart, pnlClosed, pnlOpen, totalPnl: Math.round((pnlClosed+pnlOpen)*100)/100, totalEquity: Math.round((totalStart+pnlClosed+pnlOpen)*100)/100, wins, closed, open: ledgerOpens.length, winRate: closed ? wins/closed*100 : 0, netRoiClosed: totalStart ? pnlClosed/totalStart*100 : 0 };
       })();
       // SO CAI CHUAN: PnL$ = Σ stakeAmt × pnlPct/100 (closed — already tru phi, already gom TP1)
       // + Σ open unrealized NET. Khoi "totalPnlAllBooks" (ban why dead treo above

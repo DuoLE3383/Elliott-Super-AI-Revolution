@@ -43,6 +43,10 @@ import { agentGateTuple, agentIconOf, agentPresetOf } from "./agent-presets";
 // engine/tg-msgs/route giu nguyen import old.
 export { CONF_W, NEAR_FRAC, REGRESS_EPS, feeRoi } from "./params";
 import { fmtPrice } from "./i18n";
+// TACH FLASH - lenh methodId=flash (vi lab rieng) khong vao bao cao TG.
+// Helper LOCAL - khong import unified-balance: autotrade.ts bi bundle vao client
+// (page /ai), unified-balance keo node:fs -> Turbopack build fail app-client chunk.
+const isFlashMethod = (m?: string | null): boolean => typeof m === "string" && m.startsWith("flash");
 
 // ─── Scan rows ────────────────────────────────────────────────────────────────
 
@@ -1298,10 +1302,11 @@ const baseSym = (s: string): string => s.replace(/USDT$/, "");
  * hong) and current "—" thay because 0% win-rate gia when not yet has trade nao chot.
  */
 export function statLines(st: AutoState, sinceMs: number, title: string, periodLabel: string, floor?: { minScore: number; minAuc: number; minAcc: number; src: string }): string[] {
+  // TACH FLASH - flash co desk rieng /desk, khong vao digest TG.
   const recent = st.trades
-    .filter((x) => x.status === "closed" && x.exitTime && new Date(x.exitTime).getTime() >= sinceMs)
+    .filter((x) => x.status === "closed" && x.exitTime && new Date(x.exitTime).getTime() >= sinceMs && !isFlashMethod(x.methodId))
     .sort((a, b) => new Date(b.exitTime ?? b.entryTime).getTime() - new Date(a.exitTime ?? a.entryTime).getTime());
-  const opened = st.trades.filter((x) => new Date(x.entryTime).getTime() >= sinceMs);
+  const opened = st.trades.filter((x) => !isFlashMethod(x.methodId) && new Date(x.entryTime).getTime() >= sinceMs);
   const wins = recent.filter((x) => (x.pnlPct ?? 0) > 0).length;
   const net = recent.reduce((a, x) => a + (x.pnlPct ?? 0), 0); // tong ROI-margin, KHONG phai Equity ROI
   // PnL$ CHUAN single ledger: S × pnlPct/100 — block bay Number(null)=0 tung bia

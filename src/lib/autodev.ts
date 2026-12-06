@@ -346,8 +346,9 @@ function setNextRunAt(v: number): void { g.__elliottAutodevNextRunAt = v; }
 function isRunning(): boolean { return g.__elliottAutodevRunning === true; }
 
 function autodevEnabled(): boolean {
-  const envOff = !/^(1|true|on)$/i.test(process.env.AUTO_DEV ?? ""); // mac dinh TAT
-  if (envOff) return false;
+  // AUTO DEV MAC DINH ON khi boot (yeu cau) - env AUTO_DEV=0/false/off hoac
+  // param AUTO_DEV=0 de tat. Truoc day env phai bat tuong minh (mac dinh TAT).
+  if (/^(0|false|off)$/i.test(process.env.AUTO_DEV ?? "")) return false;
   return !/^(0|false|off)$/i.test(String(pval("AUTO_DEV", "1")));
 }
 

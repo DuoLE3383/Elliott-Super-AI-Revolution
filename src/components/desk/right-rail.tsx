@@ -65,7 +65,7 @@ function BalanceHero({ account }: { account: AccountState }) {
     <div className="overflow-hidden rounded-md border border-emerald-400/25 bg-gradient-to-b from-emerald-400/[0.07] to-black/75 shadow-[0_0_18px_rgba(52,211,153,0.1)]">
       <div className="flex shrink-0 items-center justify-between border-b border-white/10 bg-white/[0.04] px-2.5 py-1.5">
         <span className="min-w-0 truncate text-[10px] tracking-wider text-zinc-400">
-          DESK SIM BALANCE
+          FLASH BALANCE
         </span>
         <span className="ml-2 shrink-0 text-[8.5px] tracking-[0.14em] text-zinc-500">
           {account.positions} locked
@@ -123,7 +123,7 @@ export function RightRail({
   return (
     <>
       {/* positions — only agents currently holding a position */}
-      <Panel title="SIM POSITIONS · OPEN" right={`${positions.length} simulated · ${fmtUsd(uPnl)}`} grow>
+      <Panel title="FLASH POSITIONS · OPEN" right={`${positions.length} live · ${fmtUsd(uPnl)}`} grow>
         {positions.length === 0 ? (
           <div className="px-0.5 py-2 text-[10px] leading-4 text-zinc-600">
             flat · scanner feeding the funnel…

@@ -1,16 +1,48 @@
 
 "use client";
+// ─── useDeskLive — dữ liệu /desk lấy từ FLASH engine THẬT ──────────────────
+// Positions = lệnh methodId=flash đang mở (DB AutoTrade qua GET /api/flash),
+// Mark = giá perp thật (/api/ticker, poll 5s, no-store), Balance = ví flash
+// thật (GET /api/flash/wallet: settled/locked/available + stats closed/wins).
+// DeskEngine (client sim) CHỈ còn giữ vai trò visual: pipeline agents, flow,
+// fills/tape, events, regime, drawdown — không còn sinh tiền ảo nữa.
 import { useEffect, useRef, useState } from "react";
 import { DeskEngine, type Candle, type UniverseRow } from "@/lib/desk/engine";
 import { deskGatePass } from "@/lib/desk/gate";
 export type DeskTF = "1m" | "5m";
 const DESK_UNIVERSE_SYMBOLS = "BTCUSDT,ETHUSDT,SOLUSDT,BNBUSDT,XRPUSDT,DOGEUSDT,ADAUSDT,LINKUSDT".split(",");
+const FLASH_START_CAP = 100000;
+
+type FlashRow = {
+  symbol?: string;
+  side?: string;
+  entryPrice?: number;
+  leverage?: number;
+  stakeAmt?: number;
+  slPct?: number;
+  tpPct?: number;
+  entryTime?: string | null;
+};
+type WalletSnap = {
+  settled?: number;
+  locked?: number;
+  available?: number;
+  stats?: { closed?: number; wins?: number; winRate?: number; netPnlPct?: number } | null;
+};
+type MarksSnap = { rows: FlashRow[]; marks: Record<string, number>; wallet: WalletSnap | null };
 
 function normSym(s: string): string {
   const up = s.toUpperCase().trim();
   if (up.endsWith("USDT")) return up;
   if (up.endsWith("USD")) return up + "T";
   return up + "USDT";
+}
+function decOf(price: number): number {
+  if (!(price > 0)) return 4;
+  if (price >= 1000) return 1;
+  if (price >= 100) return 2;
+  if (price >= 1) return 4;
+  return 6;
 }
 async function fetchCandles(symbol: string, tf: DeskTF): Promise<Array<Candle>> {
   const sym = normSym(symbol);
@@ -27,10 +59,32 @@ async function fetchCandles(symbol: string, tf: DeskTF): Promise<Array<Candle>> 
   for (const c of mapped) { if (maxV > 0) c.v = c.v / maxV; }
   return mapped.filter((c) => isFinite(c.c)) as Array<Candle>;
 }
-async function fetchDeskWallet() {
-  const res = await fetch("/api/desk/wallet", { cache: "no-store" });
+// Nguon positions: /api/autotrade?part=open (rows day du entryPrice/leverage/
+// stakeAmt, filter methodId=flash) — /api/flash o mot so host tra openRows
+// rut gon thieu field -> the vi the hien E 0.000000 / 1x / $0.0K.
+async function fetchFlashOpens(): Promise<FlashRow[]> {
+  const res = await fetch("/api/autotrade?part=open", { cache: "no-store" });
+  if (res.ok === false) return [];
+  const j: any = await res.json().catch(() => null);
+  const opens: any[] = Array.isArray(j?.opens) ? j.opens : j?.open ? [j.open] : [];
+  return opens.filter((r) => String(r?.methodId ?? "") === "flash") as FlashRow[];
+}
+async function fetchWallet(): Promise<WalletSnap | null> {
+  const res = await fetch("/api/flash/wallet", { cache: "no-store" });
   if (res.ok === false) return null;
-  return await res.json().catch(() => null);
+  return (await res.json().catch(() => null)) as WalletSnap | null;
+}
+async function fetchMarks(symbols: string[]): Promise<Record<string, number>> {
+  if (symbols.length === 0) return {};
+  const res = await fetch("/api/ticker?symbols=" + encodeURIComponent(symbols.join(",")), { cache: "no-store" });
+  if (res.ok === false) return {};
+  const j: any = await res.json().catch(() => null);
+  const map: Record<string, number> = {};
+  for (const tk of (j?.tickers ?? []) as Array<{ symbol: string; price: number }>) {
+    const p = Number(tk.price);
+    if (Number.isFinite(p) && p > 0) map[tk.symbol] = p;
+  }
+  return map;
 }
 function toUniverseRow(sym: string, candles: Array<Candle>, rank: number): UniverseRow {
   const last = candles.at(-1);
@@ -48,16 +102,73 @@ function toUniverseRow(sym: string, candles: Array<Candle>, rank: number): Unive
   const trend = first && first.o && price ? Math.max(-1, Math.min(1, (price - first.o) / first.o * 20)) : 0;
   return { rank: rank, sym: sym, staple: sym === "BTCUSDT" || sym === "ETHUSDT", price: price, dec: price >= 1000 ? 1 : price >= 100 ? 2 : 4, chg24h: chg, atrPct: atrPct, trend: trend };
 }
-export async function placeDeskOrder(sym: string, side: string, sizeUsd: number) {
-  const body = JSON.stringify({ symbol: normSym(sym), side: side, sizeUsd: sizeUsd });
-  let res = await fetch("/api/desk/order", { method: "POST", headers: { "Content-Type": "application/json" }, body: body }).catch(() => null);
-  if (res && res.ok) return await res.json().catch(() => null);
-  res = await fetch("/api/autotrade", { method: "POST", headers: { "Content-Type": "application/json" }, body: body }).catch(() => null);
-  if (res && res.ok) return await res.json().catch(() => null);
-  return null;
+// Lệnh flash thật → position shape mà RightRail/agent card hiển thị.
+function realPosition(r: FlashRow, marks: Record<string, number>) {
+  const sym = normSym(String(r.symbol ?? ""));
+  const side = String(r.side ?? "").toUpperCase() === "SHORT" ? "SHORT" : "LONG";
+  const entry = Number(r.entryPrice ?? 0);
+  const lev = Number(r.leverage ?? 1) || 1;
+  const margin = Number(r.stakeAmt ?? 0);
+  const mark = marks[sym] ?? entry;
+  const mv = entry > 0 && mark > 0 ? (side === "SHORT" ? (entry - mark) / entry : (mark - entry) / entry) : 0;
+  const roi = mv * 100 * lev;
+  return {
+    coin: sym.replace(/USDT$/, ""),
+    dir: side,
+    entry: entry,
+    mark: mark,
+    dec: decOf(mark || entry),
+    lev: lev,
+    sizeUsd: margin * lev,
+    marginUsd: margin,
+    uPnlUsd: (margin * roi) / 100,
+    uPnlPct: roi,
+  };
+}
+function derive(base: any, m: MarksSnap): any {
+  const rows = m.rows ?? [];
+  const marks = m.marks ?? {};
+  const positions = rows.map((r) => realPosition(r, marks));
+  const agents = Array.isArray(base.agents) ? base.agents : [];
+  base.agents = agents.map((a: any, i: number) => ({ ...a, position: i < positions.length ? positions[i] : null }));
+  base.positions = positions;
+  base.openPositions = positions;
+  const unrealized = positions.reduce((s, p) => s + p.uPnlUsd, 0);
+  // /api/flash/wallet tra {ok, wallet:{settled,locked,available}, stats:{...}} —
+  // doc sai cap truoc day (m.wallet.settled = undefined) -> FLASH BALANCE luon
+  // 100000, LOCKED $0, AVAILABLE 100000, REALIZED PNL $0 du lenh flash that.
+  const wj: any = (m.wallet ?? {}) as any;
+  const ws: any = wj?.wallet ?? wj;
+  const wstats: any = wj?.stats ?? null;
+  const settled = Number(ws?.settled ?? FLASH_START_CAP);
+  const locked = Number(ws?.locked ?? 0);
+  const available = Math.max(0, settled - locked);
+  const realized = settled - FLASH_START_CAP;
+  const equity = settled + unrealized;
+  base.account = {
+    settled: settled, locked: locked, available: available, equity: equity,
+    positions: positions.length, pnl: unrealized, totalPnl: unrealized,
+    realized: realized, unrealized: unrealized,
+  };
+  base.equity = equity;
+  base.settled = settled;
+  base.locked = locked;
+  base.available = available;
+  base.sessionPnl = realized;
+  base.realizedPnl = realized;
+  base.unrealizedPnl = unrealized;
+  base.unrealized = unrealized;
+  base.totalPnl = unrealized;
+  base.positionCount = positions.length;
+  base.openPositionCount = positions.length;
+  base.trades = Number(wstats?.closed ?? 0);
+  base.wins = Number(wstats?.wins ?? 0);
+  return base;
 }
 export function useDeskLive(tf: DeskTF, symbol?: string) {
   const engineRef = useRef<any>(null);
+  const baseRef = useRef<any>(null);
+  const marksRef = useRef<MarksSnap>({ rows: [], marks: {}, wallet: null });
   const state = useState<any>(null);
   const snap = state.at(0);
   const setSnap = state.at(1);
@@ -70,6 +181,19 @@ export function useDeskLive(tf: DeskTF, symbol?: string) {
     engine.seed();
     engineRef.current = engine;
     void deskGatePass();
+    const publish = () => {
+      if (dead || !baseRef.current) return;
+      setSnap(derive(baseRef.current, marksRef.current));
+    };
+    const refreshMarks = async () => {
+      try {
+        const [rows, wallet] = await Promise.all([fetchFlashOpens().catch(() => []), fetchWallet().catch(() => null)]);
+        const syms = Array.from(new Set(rows.map((r) => normSym(String(r.symbol ?? ""))).filter((s) => /^[A-Z0-9]{5,20}$/.test(s))));
+        const marks = await fetchMarks(syms).catch(() => ({}));
+        if (dead) return;
+        marksRef.current = { rows: rows, marks: marks, wallet: wallet };
+      } catch { /* giữ snapshot cũ */ }
+    };
     const sync = async () => {
       if (dead || syncing) return;
       syncing = true;
@@ -82,63 +206,16 @@ export function useDeskLive(tf: DeskTF, symbol?: string) {
         if (Array.isArray(base.positions) === false) base.positions = [];
         if (Array.isArray(base.events) === false) base.events = [];
         const focus = normSym(base.flow ? base.flow.focusCoin : symArg);
-        const [candles, wallet] = await Promise.all([
-          fetchCandles(focus, tf).catch(() => []),
-          fetchDeskWallet().catch(() => null),
-        ]);
+        const [candles] = await Promise.all([fetchCandles(focus, tf).catch(() => [])]);
         if (dead) return;
         base.tf = tf;
         base.isLive = candles.length > 0;
-        base.mode = "simulation";
+        base.mode = "live";
         base.feed = candles.length > 0 ? "binance-candles" : "unavailable";
         if (candles.length) base.candles = candles;
-        let settled = 100000;
-        if (wallet) settled = wallet.settled ?? 100000;
-        if (base.positions.length === 0) {
-          const built: any[] = [];
-          for (const a of base.agents) {
-            if (a.position) { built.push(a.position); }
-            else if (Array.isArray(a.positions)) {
-              for (const p of a.positions) built.push(p);
-            }
-          }
-          base.positions = built;
-          base.openPositions = built;
-        }
-        let locked = 0;
-        let unrealized = 0;
-        for (const p of base.positions) {
-          let sz = Number(p.sizeUsd ?? p.notional ?? p.margin ?? 0);
-          if (sz === 0) {
-            const q = Number(p.qty ?? p.quantity ?? p.size ?? 0);
-            const px = Number(p.mark ?? p.price ?? p.entry ?? 0);
-            sz = q * px;
-          }
-          locked = locked + sz;
-          unrealized = unrealized + Number(p.uPnlUsd ?? p.pnl ?? p.upnl ?? p.unrealized ?? p.pnlUsd ?? 0);
-        }
-        let realized = 0;
-        if (base.sessionPnl) realized = Number(base.sessionPnl);
-        else if (base.realizedPnl) realized = Number(base.realizedPnl);
-        else if (base.realized) realized = Number(base.realized);
-        let totalPnl = realized + unrealized;
-        let equity = settled + totalPnl;
-        let available = equity - locked;
-        if (available < 0) available = 0;
-        base.account = { settled: settled, locked: locked, available: available, equity: equity, positions: base.positions.length, pnl: totalPnl, totalPnl: totalPnl, realized: realized, unrealized: unrealized };
-        base.equity = equity;
-        base.settled = settled;
-        base.locked = locked;
-        base.available = available;
-        base.sessionPnl = realized;
-        base.realizedPnl = realized;
-        base.unrealizedPnl = unrealized;
-        base.unrealized = unrealized;
-        base.totalPnl = totalPnl;
-        base.positionCount = base.positions.length;
-        base.openPositionCount = base.positions.length;
-        base.universe = [];
-        setSnap(base);
+        baseRef.current = base;
+        await refreshMarks();
+        publish();
         if (!universeSyncing) {
           universeSyncing = true;
           void Promise.all(DESK_UNIVERSE_SYMBOLS.map(async (s, i) => {
@@ -161,8 +238,9 @@ export function useDeskLive(tf: DeskTF, symbol?: string) {
       }
     };
     sync();
-    const pollId = setInterval(sync, tf === "1m" ? 15000 : 15000);
-    return () => { dead = true; clearInterval(pollId); };
-  }, [tf, symArg]);
+    const pollId = setInterval(() => void sync(), 15000);
+    const markId = setInterval(() => void (async () => { await refreshMarks(); publish(); })(), 5000);
+    return () => { dead = true; clearInterval(pollId); clearInterval(markId); };
+  }, [tf, symbol ?? "BTCUSDT"]);
   return snap;
 }

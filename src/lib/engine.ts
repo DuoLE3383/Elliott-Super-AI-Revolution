@@ -104,7 +104,9 @@ import { loadScanState, saveScanState } from "./scan-state";
 import { effectiveChatId, effectiveToken, tgSendMessage } from "./telegram-store";
 import { pushAutoDigests } from "./autodigest";
 import { msgDca, msgLlmVeto, msgNear, msgOpen, msgTp1 } from "./tg-msgs";
-import { getLockedMargin, readUnifiedSettled } from "./unified-balance";
+import { bumpSettledWallet, getLockedMargin, readUnifiedSettled, isFlashMethod } from "./unified-balance";
+// TACH FLASH — flash la vi lab rieng (flashEngine tu watch); book B khong manage/flip/DCA
+// lenh flash, khong de flash chan entry, khong de flash dot cooldown/memory book B.
 import { settle as settleToWallet, getWallet, stake as stakeFromWallet } from "./staking";
 import { notifyClosed, tgMuted } from "./tg-alerts";
 import { enqueueJob, jobViews } from "./engine-jobs";
@@ -198,7 +200,7 @@ interface EnginePersisted {
   slPendingById: Record<string, SlPending>;
   /** 0.2.97 — co bat/tat tung book chien luoc (book B di theo cfg.on nhu old).
    *  Off = not open trade MOI; vi the in progress open still is exit binh thuong. */
-  books: { a: boolean; c: boolean };
+  books: { a: boolean; c: boolean; d: boolean };
   /** 0.2.97 — LIVE mirror: true = moi trade giay open/close of book B is gui
    *  MARKET order that qua Binance (bang LiveBook). Chi bat bang liveStart
    *  (yeu cau key hop le + test OK + xac nhan tu UI); restart giu nguyen. */
@@ -293,7 +295,7 @@ function defaults(): { p: EnginePersisted; v: EngineVolatile } {
       llmLast: null,
       slPending: null,
       slPendingById: {},
-      books: { a: true, c: true },
+      books: { a: true, c: true, d: true },
       live: { on: false, confirmedAt: null },
     },
     v: {
@@ -331,7 +333,7 @@ function loadEngine(): void {
     if (!p0.dca) p0.dca = { id: "", count: 0, stake0: 0, prices: [] };
     if (!p0.dcaById) p0.dcaById = {};
     if (p0.dca?.id && !p0.dcaById[p0.dca.id]) p0.dcaById[p0.dca.id] = { count: p0.dca.count, stake0: p0.dca.stake0, prices: [...p0.dca.prices], entryOrig: p0.dca.entryOrig ?? p0.dca.prices[0], slOrigPct: p0.dca.slOrigPct };
-    if (!p0.books) p0.books = { a: true, c: true };
+    if (!p0.books) p0.books = { a: true, c: true, d: true };
     if (!p0.live) p0.live = { on: false, confirmedAt: null };
     if (!p0.slPending) p0.slPending = null;
     const v0 = g.__elliottEngine.v;
@@ -363,6 +365,8 @@ function loadEngine(): void {
       }
       if (raw.settings) p.settings = { ...DEFAULT_SETTINGS, ...raw.settings };
       if (Array.isArray(raw.pairs)) p.pairs = raw.pairs.filter((x) => typeof x === "string").slice(0, 200);
+      const minPairsLoad = Number(process.env.UNIVERSE_MIN_PAIRS || 60);
+      if (minPairsLoad > 0 && p.pairs.length < minPairsLoad) p.pairs = [...new Set([...p.pairs, ...UNIVERSE])];
       // RISK ENVELOPE (0.2.79) — tran don bay: kep TAI DOC should p.leverage luon
       // nam in tran bat ke engine.json/browser day gi up (0 = tat).
       if (typeof raw.leverage === "number" && raw.leverage >= 1) p.leverage = clampLev(raw.leverage);
@@ -389,7 +393,7 @@ function loadEngine(): void {
         p.slPending = { id: raw.slPending.id, since: Number(raw.slPending.since) || Date.now(), price: Number(raw.slPending.price) || 0 };
       }
       if (raw.books && typeof raw.books === "object") {
-        p.books = { a: raw.books.a !== false, c: raw.books.c !== false };
+        p.books = { a: raw.books.a !== false, c: raw.books.c !== false, d: raw.books.d !== false };
         setBooksFlags(p.books);
       }
       if (raw.live && typeof raw.live === "object") {
@@ -667,7 +671,12 @@ export async function closeTradeDirect(
   // fail then trade already closed that wallet short credit → log do + Telegram (thay ngay,
   // sua tay is) thay because nuot lo im lang (H4).
   try {
-    await settleToWallet(stakeAmt, pnlPct); // settleClose -> B
+    const closeScope = isFlashMethod(row.methodId) ? "flash" : "main";
+    // FLASH SETTLE FIX - vi flash KHONG qua settleOpen khi mo (flashEngine tao row
+    // truc tiep; stake chi bi "locked" qua sumOpenStakeAmt), nen khi dong CHI cong
+    // pnl. Cong S+pnl cho flash = hoan stake 2 lan -> flash-settled phinh Σ stake.
+    if (closeScope === "flash") await bumpSettledWallet((stakeAmt * pnlPct) / 100, "flash");
+    else await settleToWallet(stakeAmt, pnlPct, closeScope); // settleClose -> B (main: co settleOpen khi mo)
   } catch (se) {
     console.error(`[engine] SETTLE FAIL after close ${row.symbol} ${row.side} id=${id} S=${stakeAmt} pnl=${pnlPct}% — wallet short ${stakeAmt + (stakeAmt * pnlPct) / 100} USDT: ${se instanceof Error ? se.message : se}`);
     if (tgReady()) void tgSendMessage(`⚠️ <b>SETTLE FAIL</b> ${row.symbol} ${row.side} (${exitKind}) — trade closed but wallet not credited ${stakeAmt + (stakeAmt * pnlPct) / 100} USDT. Manual repair needed.`, "HTML").catch(() => {});
@@ -691,7 +700,8 @@ export async function closeTradeDirect(
   // (chi goi SAU when DB da closed - dong fail thi state giu lai de nhip after dong tiep)
   dropTradeState(id);
   persistEngine();
-  if (pval("AUTOPSY_ON", AUTOPSY_ON)) {
+  // TACH FLASH - flash ko can autopsy/bao cao (GUI LLM + tin TG per-trade).
+  if (pval("AUTOPSY_ON", AUTOPSY_ON) && !isFlashMethod(updated.methodId)) {
     const { p } = eng();
     void (() => { const ep = resolveLlmEndpoint({ url: p.cfg.llmUrl, model: p.cfg.llmModel }); void autopsyClosedTrade({ ...updated, ...autopsyContext }, { url: ep.url, model: ep.model }); })();
   }
@@ -1702,18 +1712,23 @@ async function llmGate(
         interval: row.interval,
         side,
         verdict: "unreachable",
-        reason: "LLM provider pool unreachable — fail-closed blocks this entry",
+        reason: (process.env.LLM_FAIL_OPEN === "1" || c.llmFailClosed === false)
+          ? "LLM pool unreachable — fail-open: entry theo code gates (env LLM_FAIL_OPEN hoac panel Fail-CLOSED off)"
+          : "LLM provider pool unreachable — fail-closed blocks this entry",
         ms: timeoutMs,
         at: Date.now(),
       };
       persistEngine();
-      vetoed = true;
-      v.lastCycleStatus = `LLM pool unreachable — fail-closed blocks ${row.symbol} ${row.interval}`;
+      const failOpen = process.env.LLM_FAIL_OPEN === "1" || c.llmFailClosed === false;
+      if (!failOpen) vetoed = true;
+      v.lastCycleStatus = failOpen
+        ? `LLM pool unreachable — fail-open ${row.symbol} ${row.interval} (entry theo code gates)`
+        : `LLM pool unreachable — fail-closed blocks ${row.symbol} ${row.interval}`;
       // 🛑 cảnh báo Telegram — throttle 30 phút, không bao giờ ném lỗi vào cycle
       if (tgReady() && Date.now() - lastLlmDeadAlertAt >= LLM_DEAD_ALERT_MS) {
         lastLlmDeadAlertAt = Date.now();
         void tgSendMessage(
-          `🛑 <b>LLM pool unreachable</b> — fail-closed is blocking ALL new entries (latest: ${row.symbol} ${row.interval}).\n` +
+          `🛑 <b>LLM pool unreachable</b> — ${failOpen ? "fail-open: entries follow code gates (LLM_FAIL_OPEN=1)" : "fail-closed is blocking ALL new entries"} (latest: ${row.symbol} ${row.interval}).\n` +
             `The bot keeps scanning/training normally but opens no trades until the LLM is back.\n` +
             `Check: the llama/pool service on this machine, or LLM_URL / cfg.llmUrl in the /ai panel (LLM badge).`,
           "HTML",
@@ -1727,8 +1742,11 @@ async function llmGate(
     }
   } catch (e) {
     console.error(`[engine] LLM gate failed ${row.symbol} ${row.interval}: ${e instanceof Error ? e.message : e}`);
-    vetoed = true;
-    v.lastCycleStatus = `LLM error — fail-closed blocks ${row.symbol} ${row.interval}`;
+    const fo = process.env.LLM_FAIL_OPEN === "1" || c.llmFailClosed === false;
+    if (!fo) vetoed = true;
+    v.lastCycleStatus = fo
+      ? `LLM error — fail-open ${row.symbol} ${row.interval} (entry theo code gates)`
+      : `LLM error — fail-closed blocks ${row.symbol} ${row.interval}`;
   }
   return { verdict: lastVerdict, vetoed };
 }
@@ -1828,7 +1846,10 @@ async function cycleTick(): Promise<void> {
     }
 
     // 1) manage the open position against the live price
-    const opens = st.opens ?? (st.open ? [st.open] : []);
+    // TACH FLASH: lenh methodId=flash do flashEngine tu quan ly (flashWatch 10s) —
+    // book B khong evalExit/flip/DCA len flash (dcaRescue truoc day rut margin vi CHINH).
+    const opens = (st.opens ?? (st.open ? [st.open] : [])).filter((o) => !isFlashMethod(o.methodId));
+    const mainTrades = (st.trades ?? []).filter((t) => !isFlashMethod(t.methodId));
     for (const open of opens) {
       const price = await markPriceOf(open.symbol);
       if (price > 0) {
@@ -1863,7 +1884,7 @@ async function cycleTick(): Promise<void> {
         const row = scan?.rows.find((r) => r.symbol === open.symbol && r.interval === open.interval);
         // flip cooldown — anti-churn: if combo just flipped, doi flipCooldownMin
         // phut new cho flip again. 0 = tat (giu hanh vi old). Trade list newest-first.
-        const flipCd = flipCooldownLeft(st.trades, open.symbol, open.interval, c.flipCooldownMin);
+        const flipCd = flipCooldownLeft(mainTrades, open.symbol, open.interval, c.flipCooldownMin);
         if (flipCd > 0) {
           v.lastCycleStatus = `${base} · flip cooldown: ${flipCd}m remaining`;
           continue;
@@ -1907,7 +1928,7 @@ async function cycleTick(): Promise<void> {
       rows,
       fl.minAuc,
       fl.minAcc,
-      st.trades,
+      mainTrades,
       c.cooldownMin,
       c.whaleFilter,
       pval("NOISE_BAND", NOISE_BAND),
@@ -1957,11 +1978,11 @@ async function cycleTick(): Promise<void> {
       if (wyBlocked > 0) console.log(`[engine] Wyckoff pre-filter (memory v0.3.50, C -5 penalty without exclusion) — excluded ${wyBlocked}/${cands.length} LONG candidates without Spring/SOS; ${kept.length} remain`);
       cands.splice(0, cands.length, ...kept);
     }
-    const openKeys = new Set((st.opens ?? (st.open ? [st.open] : [])).map((o) => `${o.symbol}|${o.interval}`));
+    const openKeys = new Set((st.opens ?? (st.open ? [st.open] : [])).filter((o) => !isFlashMethod(o.methodId)).map((o) => `${o.symbol}|${o.interval}`));
     for (const cand of cands) {
       if (openKeys.has(`${cand.symbol}|${cand.interval}`)) continue; // multi: combo nay da co lenh
-      if (slCooldownLeft(st.trades, cand.symbol, cand.interval, c.cooldownMin) !== 0) continue;
-      const mem = comboMemoryOf(st.trades, cand.symbol, cand.interval, memCfg.lookback);
+      if (slCooldownLeft(mainTrades, cand.symbol, cand.interval, c.cooldownMin) !== 0) continue;
+      const mem = comboMemoryOf(mainTrades, cand.symbol, cand.interval, memCfg.lookback);
       const why = comboMemoryReason(mem, memCfg.loseStreak, memCfg.netFloor);
       if (why) {
         memBlocked++;
@@ -1970,7 +1991,7 @@ async function cycleTick(): Promise<void> {
       }
       const px = await markPriceOf(cand.symbol);
       if (px <= 0) continue;
-      if (!passesChaseGuard(st.trades, cand.symbol, cand.interval, cand.bias, px)) {
+      if (!passesChaseGuard(mainTrades, cand.symbol, cand.interval, cand.bias, px)) {
         guardBlocked++;
         continue;
       }
@@ -2287,7 +2308,7 @@ async function cycleTick(): Promise<void> {
     let created: Awaited<ReturnType<typeof db.autoTrade.create>>;
     try {
       // dedupe-open: chi 1 lenh open moi symbol
-      if ((await db.autoTrade.count({ where: { status: "open", symbol: best.symbol } })) > 0) { throw new Error(`dedupe: ${best.symbol} dang co lenh open`); }
+      if ((await db.autoTrade.count({ where: { status: "open", symbol: best.symbol, OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] } })) > 0) { throw new Error(`dedupe: ${best.symbol} dang co lenh open`); }
       created = await db.autoTrade.create({
       data: {
         status: "open", // MARK IMMEDIATE: entry = mark luc enter, SL/TP suy exit tu entry this
@@ -2448,7 +2469,7 @@ async function tryFlip(open: AutoTradeRow, row: ScanRow, price: number): Promise
   }
 
   // 4) open trade nguoc chieu (DB race-safe nhu luong thuong)
-  const existing = await db.autoTrade.findFirst({ where: { status: "open", symbol: row.symbol, interval: row.interval } });
+  const existing = await db.autoTrade.findFirst({ where: { status: "open", symbol: row.symbol, interval: row.interval, OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] } });
   if (existing) return true; // watcher/luong different vua open — do not dung enter
   const stNow = await readAutoState();
   const capitalNow = stNow.capital ?? c.capital;
@@ -2463,7 +2484,7 @@ async function tryFlip(open: AutoTradeRow, row: ScanRow, price: number): Promise
   let createdFlip: Awaited<ReturnType<typeof db.autoTrade.create>>;
   try {
     // dedupe-open: chi 1 lenh open moi symbol
-    if ((await db.autoTrade.count({ where: { status: "open", symbol: row.symbol } })) > 0) { throw new Error(`dedupe: ${row.symbol} dang co lenh open`); }
+    if ((await db.autoTrade.count({ where: { status: "open", symbol: row.symbol, OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] } })) > 0) { throw new Error(`dedupe: ${row.symbol} dang co lenh open`); }
     createdFlip = await db.autoTrade.create({
     data: {
       status: "open", // MARK IMMEDIATE (flip): entry = mark at flip
@@ -2817,7 +2838,8 @@ async function watcherTick(): Promise<void> {
     }
 
     const st = await readAutoState();
-    const opens = st.opens ?? (st.open ? [st.open] : []);
+    // TACH FLASH: watcher book B bo qua lenh flash — flashEngine tu watch rieng.
+    const opens = (st.opens ?? (st.open ? [st.open] : [])).filter((o) => !isFlashMethod(o.methodId));
     if (opens.length === 0) return;
     // multi-position: watcher quet TUNG lenh, khong chi lenh dau
     for (const open of opens) {
@@ -2892,8 +2914,8 @@ export function syncEngine(input: {
   settings?: Partial<EngineSettings>;
   pairs?: string[];
   leverage?: number;
-  /** 0.2.97 — bat/tat book A / book C (book B theo cfg.on) */
-  books?: { a?: boolean; c?: boolean };
+  /** 0.2.97 — bat/tat book A / C / D (book B theo cfg.on) */
+  books?: { a?: boolean; c?: boolean; d?: boolean };
 }): void {
   const { p } = eng();
   if (input.cfg) {
@@ -2916,6 +2938,13 @@ export function syncEngine(input: {
       .filter((s) => /^[A-Z0-9]{5,20}$/.test(s))
       .filter((s, i, arr) => arr.indexOf(s) === i)
       .slice(0, 200);
+    // UNIVERSE MIN - browser sync khong duoc ha watchlist duoi
+    // UNIVERSE_MIN_PAIRS (mac dinh 60): gop them pair tu UNIVERSE cho du tran.
+    const minPairs = Number(process.env.UNIVERSE_MIN_PAIRS || 60);
+    if (minPairs > 0 && p.pairs.length < minPairs) {
+      p.pairs = [...new Set([...p.pairs, ...UNIVERSE])];
+      console.log(`[engine] universe-min: ${input.pairs.length} pair sync < ${minPairs} -> mo rong ${p.pairs.length} pair (UNIVERSE)`);
+    }
   }
   // RISK ENVELOPE (0.2.79) — browser day gi also is tran RISK_MAX_LEV kep lai
   // (mot nguon voi loadEngine; 0 = tat). Vi the in progress open giu leverage luc open.
@@ -2961,8 +2990,8 @@ export function engineSnapshot(): {
   jobs: ReturnType<typeof jobViews>;
   workers: { pool: number; bundled: boolean };
   telegram: boolean;
-  /** 0.2.97 — co chien luoc A/C + trang thai LIVE mirror */
-  books: { a: boolean; c: boolean };
+  /** 0.2.97 — co chien luoc A/C/D + trang thai LIVE mirror */
+  books: { a: boolean; c: boolean; d: boolean };
   live: { on: boolean; confirmedAt: number | null; keys: boolean };
   /** 0.2.97 — trang thai book C Wyckoff (breadth %, dong trang thai tick cuoi) */
   wyckoff: { breadth: number | null; status: string; tickAt: number };
@@ -3145,6 +3174,9 @@ export async function startEngineScheduler(): Promise<void> {
       );
     }
     if (!p.syncedAt) return; // idle until the first browser sync
+    // LIVENESS - heartbeat o DAU tick (60s chac chan), doc lap voi do dai 1
+    // pass cycle; watchdog dung tin hieu nay thay vi doc do dai pass.
+    p.syncedAt = Date.now();
     try {
       // hourly / daily stat digests (marker-guarded inside the lib) — 0.2.35:
       // KHONG con doi cfg.on: thong ke is bao cao, not must phan of auto

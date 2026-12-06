@@ -4,7 +4,7 @@
 // UI and the Telegram reports always quote the same numbers.
 
 import { db } from "@/lib/db";
-import { readUnifiedSettled } from "@/lib/unified-balance";
+import { readUnifiedSettled, isFlashMethod } from "@/lib/unified-balance";
 import { comboStats, type AutoAnalytics, type AutoState, type BookKey, type BookRecent } from "@/lib/autotrade";
 
 // ─── Analytics chi tiet (0.2.97) — ham thuan, test is doc lap ──────────────
@@ -265,7 +265,7 @@ export async function readAutoState(): Promise<AutoState> {
   // win-rate table aggregates the ENTIRE closed history, not just the last 200
   const allClosed = await db.autoTrade.findMany({
     where: { status: "closed" },
-    select: { symbol: true, interval: true, status: true, pnlPct: true },
+    select: { symbol: true, interval: true, status: true, pnlPct: true, methodId: true },
   });
   // 0.2.97 — analytics needs the full closed history (old -> new); H8: stakeAmt
   // is nguon delta USDT duy most con live after migration single ledger
@@ -281,15 +281,19 @@ export async function readAutoState(): Promise<AutoState> {
       entryTime: true,
       exitTime: true,
       stakeAmt: true,
+      methodId: true,
     },
   });
+  // TACH FLASH — lenh methodId=flash la vi lab rieng: khong tinh vao book B
+  // (anaB/recent/equity/stats/combo) hay chuoi von main.
+  const closedMain = closedAsc.filter((r: any) => !isFlashMethod(r.methodId));
   const wallet = await readWallet();
   const aClosed = await db.vulcanBook.findMany({ where: { status: "closed" }, orderBy: { exitTime: "asc" }, select: { id: true, symbol: true, side: true, roePct: true, stakeAmt: true, exitKind: true, entryTime: true, exitTime: true, entryPrice: true } });
   const cClosed = await db.wyckoffBook.findMany({ where: { status: "closed" }, orderBy: { exitTime: "asc" }, select: { id: true, symbol: true, side: true, pnlPct: true, stakeAmt: true, exitKind: true, entryTime: true, exitTime: true, entryPrice: true } });
   const dClosed = await db.liquidBook.findMany({ where: { status: "closed" }, orderBy: { exitTime: "asc" }, select: { id: true, symbol: true, side: true, pnlPct: true, stakeAmt: true, exitKind: true, entryTime: true, exitTime: true, entryPrice: true } });
   const mapRow = (r: any, interval: string, pnl: number | null): ClosedRow => ({ symbol: r.symbol, interval, side: r.side, pnlPct: pnl, exitKind: r.exitKind ?? null, entryTime: r.entryTime, exitTime: r.exitTime, stakeAmt: r.stakeAmt ?? null });
   const aRows = aClosed.map((r) => mapRow(r, "15m", r.roePct));
-  const bRows: Array<ClosedRow> = closedAsc.map((r) => ({ symbol: r.symbol, interval: r.interval, side: r.side, pnlPct: r.pnlPct, exitKind: r.exitKind, entryTime: r.entryTime, exitTime: r.exitTime, stakeAmt: r.stakeAmt ?? null }));
+  const bRows: Array<ClosedRow> = closedMain.map((r) => ({ symbol: r.symbol, interval: r.interval, side: r.side, pnlPct: r.pnlPct, exitKind: r.exitKind, entryTime: r.entryTime, exitTime: r.exitTime, stakeAmt: r.stakeAmt ?? null }));
   const cRows = cClosed.map((r) => mapRow(r, "1d", r.pnlPct));
   const dRows = dClosed.map((r) => mapRow(r, "1d", r.pnlPct));
   const anaA = analyticsFromClosed(aRows, null);
@@ -299,16 +303,16 @@ export async function readAutoState(): Promise<AutoState> {
   const allRows = [...aRows, ...bRows, ...cRows, ...dRows].sort((x, y) => (x.exitTime ?? x.entryTime).getTime() - (y.exitTime ?? y.entryTime).getTime());
   const anaAllStart = wallet.capital ?? 1000; // single wallet, not sum of 4 books (was 4000)
   const anaAll = analyticsFromClosed(allRows, null, anaAllStart > 0 ? anaAllStart : null);
-  const allEvents = [...aClosed.map((r) => ({ book: "A" as BookKey, exitTime: r.exitTime, entryTime: r.entryTime, stakeAmt: (r as any).stakeAmt ?? null, pnlPct: r.roePct ?? null, symbol: r.symbol, side: r.side, exitKind: r.exitKind })), ...closedAsc.map((r) => ({ book: "B" as BookKey, exitTime: r.exitTime, entryTime: r.entryTime, stakeAmt: (r as any).stakeAmt ?? null, pnlPct: r.pnlPct, symbol: r.symbol, side: r.side, exitKind: r.exitKind })), ...cClosed.map((r) => ({ book: "C" as BookKey, exitTime: r.exitTime, entryTime: r.entryTime, stakeAmt: (r as any).stakeAmt ?? null, pnlPct: r.pnlPct, symbol: r.symbol, side: r.side, exitKind: r.exitKind })), ...dClosed.map((r) => ({ book: "D" as BookKey, exitTime: r.exitTime, entryTime: r.entryTime, stakeAmt: (r as any).stakeAmt ?? null, pnlPct: r.pnlPct, symbol: r.symbol, side: r.side, exitKind: r.exitKind }))];
+  const allEvents = [...aClosed.map((r) => ({ book: "A" as BookKey, exitTime: r.exitTime, entryTime: r.entryTime, stakeAmt: (r as any).stakeAmt ?? null, pnlPct: r.roePct ?? null, symbol: r.symbol, side: r.side, exitKind: r.exitKind })), ...closedMain.map((r) => ({ book: "B" as BookKey, exitTime: r.exitTime, entryTime: r.entryTime, stakeAmt: (r as any).stakeAmt ?? null, pnlPct: r.pnlPct, symbol: r.symbol, side: r.side, exitKind: r.exitKind })), ...cClosed.map((r) => ({ book: "C" as BookKey, exitTime: r.exitTime, entryTime: r.entryTime, stakeAmt: (r as any).stakeAmt ?? null, pnlPct: r.pnlPct, symbol: r.symbol, side: r.side, exitKind: r.exitKind })), ...dClosed.map((r) => ({ book: "D" as BookKey, exitTime: r.exitTime, entryTime: r.entryTime, stakeAmt: (r as any).stakeAmt ?? null, pnlPct: r.pnlPct, symbol: r.symbol, side: r.side, exitKind: r.exitKind }))];
   // Single-wallet equity curve: start once at wallet capital, not 4x1000.
   const seeds: Array<{ book: BookKey; t: Date; capital: number }> = [];
   if (allRows.length) seeds.push({ book: "B", t: (allRows[0] as any).entryTime, capital: (wallet.capital ?? 1000) });
   anaAll.equity = equityAll(allEvents, seeds);
   const byBook = { ALL: anaAll, A: anaA, B: anaB, C: anaC, D: anaD };
   const recentByBook = {
-    ALL: [...aClosed.map((r) => toRecent("A", r)), ...rows.filter((r) => r.status === "closed").map((r) => toRecent("B", { ...r, pnlPct: r.pnlPct, interval: r.interval })), ...cClosed.map((r) => toRecent("C", r)), ...dClosed.map((r) => toRecent("D", r))].sort((x, y) => (y.exitTime ?? y.entryTime).localeCompare(x.exitTime ?? x.entryTime)).slice(0, 12),
+    ALL: [...aClosed.map((r) => toRecent("A", r)), ...rows.filter((r) => r.status === "closed" && !isFlashMethod((r as any).methodId)).map((r) => toRecent("B", { ...r, pnlPct: r.pnlPct, interval: r.interval })), ...cClosed.map((r) => toRecent("C", r)), ...dClosed.map((r) => toRecent("D", r))].sort((x, y) => (y.exitTime ?? y.entryTime).localeCompare(x.exitTime ?? x.entryTime)).slice(0, 12),
     A: aClosed.map((r) => toRecent("A", r)).sort((x, y) => (y.exitTime ?? y.entryTime).localeCompare(x.exitTime ?? x.entryTime)).slice(0, 12),
-    B: rows.filter((r) => r.status === "closed").map((r) => toRecent("B", { ...r, pnlPct: r.pnlPct, interval: r.interval })).sort((x, y) => (y.exitTime ?? y.entryTime).localeCompare(x.exitTime ?? x.entryTime)).slice(0, 12),
+    B: rows.filter((r) => r.status === "closed" && !isFlashMethod((r as any).methodId)).map((r) => toRecent("B", { ...r, pnlPct: r.pnlPct, interval: r.interval })).sort((x, y) => (y.exitTime ?? y.entryTime).localeCompare(x.exitTime ?? x.entryTime)).slice(0, 12),
     C: cClosed.map((r) => toRecent("C", r)).sort((x, y) => (y.exitTime ?? y.entryTime).localeCompare(x.exitTime ?? x.entryTime)).slice(0, 12),
     D: dClosed.map((r) => toRecent("D", r)).sort((x, y) => (y.exitTime ?? y.entryTime).localeCompare(x.exitTime ?? x.entryTime)).slice(0, 12),
   };
@@ -325,11 +329,11 @@ export async function readAutoState(): Promise<AutoState> {
   // (1000 + sum B = 1601.74), ignoring Vulcan loss, so UI showed 1601.74
   // while Telegram showed settled 1590.20.
   const _settled = await readUnifiedSettled().catch(() => null);
-  const capital = _settled ? _settled.balance : (wallet.capital ?? 1000) + closedAsc.reduce(
+  const capital = _settled ? _settled.balance : (wallet.capital ?? 1000) + closedMain.reduce(
     (s, r) => s + (((r as any).stakeAmt ?? 0) * (r.pnlPct ?? 0)) / 100,
     0,
   );
-  const wins = closedAsc.filter((r) => (r.pnlPct ?? 0) > 0).length;
+  const wins = closedMain.filter((r) => (r.pnlPct ?? 0) > 0).length;
   return {
     trades,
     open,
@@ -339,7 +343,7 @@ export async function readAutoState(): Promise<AutoState> {
     balance: capital, // LOCK 1 von - frontend doc balance truoc
     resetAt: wallet.resetAt,
     walletCapital: capital, // LOCK 1 von
-    byCombo: comboStats(allClosed),
+    byCombo: comboStats(allClosed.filter((r: any) => !isFlashMethod(r.methodId))),
     analytics: anaB,
     analyticsByBook: byBook,
     recentByBook,
@@ -347,10 +351,10 @@ export async function readAutoState(): Promise<AutoState> {
       // TOAN BO lich su close (closedAsc) — before here `closed` cat o take 200
       // khien "Track record" above Telegram tran 200 trade in when website dem
       // take 2000 (lech dan when book dai). closedAsc day du + has capital cb/ca.
-      closed: closedAsc.length,
+      closed: closedMain.length,
       wins,
-      winRate: closedAsc.length ? (wins / closedAsc.length) * 100 : 0,
-      netPnlPct: (() => { const usdt = closedAsc.reduce((sum, r) => sum + (((r as any).stakeAmt ?? 0) * (r.pnlPct ?? 0)) / 100, 0); const start = wallet.capital ?? null; return start != null && start > 0 ? Math.round((usdt / start) * 100 * 100) / 100 : 0; })(),
+      winRate: closedMain.length ? (wins / closedMain.length) * 100 : 0,
+      netPnlPct: (() => { const usdt = closedMain.reduce((sum, r) => sum + (((r as any).stakeAmt ?? 0) * (r.pnlPct ?? 0)) / 100, 0); const start = wallet.capital ?? null; return start != null && start > 0 ? Math.round((usdt / start) * 100 * 100) / 100 : 0; })(),
     },
   };
 }

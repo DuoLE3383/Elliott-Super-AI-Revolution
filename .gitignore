@@ -101,3 +101,4 @@ src/lib.bak.*
 core.*
 *.csv
 .next-ai-feedback-preview/
+*.bak.*

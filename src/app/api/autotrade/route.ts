@@ -23,6 +23,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db"
 import { getWallet, stake as stakeFromWallet, settle as settleToWallet } from "@/lib/staking";
+import { isFlashMethod } from "@/lib/unified-balance";
 import { fetchBoard24h } from "@/lib/klines-direct";
 import { isCorruptDbError, corruptDbHint } from "@/lib/db-hardening";
 import { readAutoState, readOpenPosition, readWallet, serialize } from "@/lib/autostate";
@@ -90,13 +91,14 @@ export async function POST(req: NextRequest) {
   }
 
   // SINGLE LEDGER: von = staking getWallet() - da tru stake cac lenh dang mo, da cong settled PnL
-  const equityNow = await getWallet();
+  const scope = isFlashMethod(typeof body.methodId === "string" ? body.methodId : null) ? "flash" : "main";
+  const equityNow = await getWallet(scope);
   // L1 — validate stake tai MOT diem: moi nguong stake di qua clampStake
   // (envelope RISK_MAX_STAKE) thay because ba bo luat lech nhau.
   const stakePctNow = clampStake(num(body.stakePct, 1, 100, 10));
   // H2 — stake TRUOC create but has HOAN: create fail (SQLite busy, rang buoc)
   // then hoan stake ngay, tien ao not boc hoi cach im lang.
-  const stakeAmtNow = await stakeFromWallet(stakePctNow); // mo tru stake ngay
+  const stakeAmtNow = await stakeFromWallet(stakePctNow, scope); // mo tru stake ngay (scope flash* -> flash wallet)
   let row: Awaited<ReturnType<typeof db.autoTrade.create>>;
   try {
     row = await db.autoTrade.create({
@@ -123,7 +125,7 @@ export async function POST(req: NextRequest) {
     });
   } catch (e) {
     // H2 — hoan stake already tru when create fail (settleClose voi PnL 0 = hoan nguyen settleOpen)
-    await settleToWallet(stakeAmtNow, 0).catch((re) =>
+    await settleToWallet(stakeAmtNow, 0, scope).catch((re) =>
       console.error(`[autotrade] REFUND FAIL after create error for ${symbol}: ${re instanceof Error ? re.message : re}`),
     );
     throw e;
@@ -134,7 +136,7 @@ export async function POST(req: NextRequest) {
   // so force-open positions were silent even though the Telegram test send works.
   // Telegram failure must not fail the open: log it and still return 201.
   try {
-    const tg = await tgSendMessage(msgOpen(trade, equityNow, undefined, await getWallet()), "HTML", { dedupeKey: `open:${row.id}` });
+    const tg = await tgSendMessage(msgOpen(trade, equityNow, undefined, await getWallet(scope)), "HTML", { dedupeKey: `open:${row.id}` });
     if (!tg.ok) console.error(`[autotrade] Telegram OPEN failed for ${row.symbol}: ${tg.detail ?? "unknown"}`);
   } catch (e) {
     console.error(`[autotrade] Telegram OPEN error for ${row.symbol}: ${e instanceof Error ? e.message : "unknown"}`);
@@ -285,7 +287,7 @@ export async function DELETE(req: NextRequest) {
     if (row && row.status === "open") {
       const stakeAmt = Number((row as any).stakeAmt ?? 0);
       if (stakeAmt > 0) {
-        await settleToWallet(stakeAmt, 0).catch((e) =>
+        await settleToWallet(stakeAmt, 0, isFlashMethod(row.methodId) ? "flash" : "main").catch((e) =>
           console.error(`[autotrade] DELETE refund failed for ${id} (stake ${stakeAmt}): ${e instanceof Error ? e.message : e}`),
         );
       }

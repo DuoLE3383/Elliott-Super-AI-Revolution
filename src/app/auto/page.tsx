@@ -63,7 +63,7 @@ interface ArenaTiles {
 
 interface EngineLite {
   cfg?: { on?: boolean };
-  books?: { a: boolean; c: boolean };
+  books?: { a: boolean; c: boolean; d?: boolean };
   live?: { on: boolean; keys: boolean };
   wyckoff?: { breadth: number | null; status: string };
 }
@@ -146,11 +146,19 @@ export default function AutoPage() {
       saveAutoConfig(next);
       return next;
     });
+    // on la hanh dong tuyen minh (toggle B / START-STOP ALL) — gui ngay, top-level
+    if (typeof patch.on === "boolean") {
+      void fetch("/api/engine", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "sync", on: patch.on }),
+      }).catch(() => undefined);
+    }
   }, []);
 
   // ── books A/C — boot: read TRANG THAI THAT tu engine (GET /api/engine) before
   // when AutoPanel sync lan dau (0.2.98). interactedRef giu lua chon user.
-  const [books, setBooks] = useState<{ a: boolean; c: boolean }>({ a: true, c: true });
+  const [books, setBooks] = useState<{ a: boolean; c: boolean; d: boolean }>({ a: true, c: true, d: true });
   const [booksReady, setBooksReady] = useState(false);
   const [engLite, setEngLite] = useState<EngineLite | null>(null);
   useEffect(() => {
@@ -162,7 +170,7 @@ export default function AutoPage() {
           const j = (await res.json()) as EngineLite;
           if (alive) setEngLite(j);
           if (!interactedRef.current) {
-            if (j.books) setBooks({ a: j.books.a === true, c: j.books.c === true });
+            if (j.books) setBooks({ a: j.books.a === true, c: j.books.c === true, d: j.books.d === true });
             const on = j.cfg?.on;
             if (typeof on === "boolean") {
               setCfg((prev) => {
@@ -187,7 +195,7 @@ export default function AutoPage() {
       window.clearInterval(id);
     };
   }, []);
-  const patchBooks = useCallback((patch: { a?: boolean; c?: boolean }) => {
+  const patchBooks = useCallback((patch: { a?: boolean; c?: boolean; d?: boolean }) => {
     interactedRef.current = true;
     setBooks((prev) => ({ ...prev, ...patch }));
   }, []);
@@ -215,13 +223,22 @@ export default function AutoPage() {
   const setAll = useCallback(
     async (on: boolean) => {
       interactedRef.current = true;
-      patchBooks({ a: on, c: on });
+      patchBooks({ a: on, c: on, d: on });
       patchCfg({ on });
+      // STOP ALL tat ca: ke ca FLASH (an toan truoc khi bat LIVE — flash x lev
+      // tick nhanh se mirror thanh lenh that). START ALL khong bat flash.
+      if (!on) {
+        void fetch("/api/flash", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ on: false }),
+        }).catch(() => undefined);
+      }
       try {
         const res = await fetch("/api/engine", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "sync", books: { a: on, c: on }, cfg: { on } }),
+          body: JSON.stringify({ action: "sync", books: { a: on, c: on, d: on }, cfg: { on }, on }),
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
       } catch {
@@ -290,26 +307,36 @@ export default function AutoPage() {
     };
   }, []);
   const pairListKey = useMemo(
-    () => [...new Set([...allPairs, ...openSymbols, ...booksOpenSymbols])].join(","),
+    // UU TIEN symbol vi the mo len DAU — /api/ticker cap 80 (cu) cat phan duoi,
+    // opens o cuoi danh sach nen bi cut -> Mark dong bang o entry. Vi the moi
+    // quan trong hon watchlist: opens truoc, watchlist sau.
+    () => [...new Set([...openSymbols, ...booksOpenSymbols, ...allPairs])].join(","),
     [allPairs, openSymbols, booksOpenSymbols],
   );
   useEffect(() => {
     let alive = true;
     const load = async () => {
       try {
-        const res = await fetch(`/api/ticker?symbols=${encodeURIComponent(pairListKey)}`);
+        const res = await fetch(`/api/ticker?symbols=${encodeURIComponent(pairListKey)}`, { cache: "no-store" });
         if (!res.ok) return;
         const json = (await res.json()) as { tickers: Ticker[] };
         if (!alive) return;
         const map: Record<string, Ticker> = {};
         for (const tk of json.tickers) map[tk.symbol] = tk;
+        // backfill alias nguoc — vi the luu ten spot legacy (PEPEUSDT) nhung
+        // response chua symbol perp (1000PEPEUSDT); khong backfill thi lookup
+        // hun -> Mark = entry (STALE).
+        for (const s of pairListKey.split(",")) {
+          const al = aliasFuturesSymbol(s);
+          if (al && al !== s && map[al] && !map[s]) map[s] = map[al];
+        }
         setTickers(map);
       } catch {
         // giu gia tri old qua error thoang qua
       }
     };
     void load();
-    const id = window.setInterval(() => void load(), 30000);
+    const id = window.setInterval(() => void load(), 5000);
     return () => {
       alive = false;
       window.clearInterval(id);
@@ -387,6 +414,7 @@ export default function AutoPage() {
           onStopAll={() => void setAll(false)}
           onToggleApiCard={toggleApiCard}
           apiCardOpen={apiCardOpen}
+          onLiveNote={(ok, note) => pushToastRef.current({ kind: ok ? "success" : "error", text: note })}
         />
 
         <main className="mx-auto w-full max-w-[1240px] flex-1 space-y-4 px-3 py-4 sm:px-5">
