@@ -27,6 +27,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ChartBox } from "@/components/stat-charts";
 import { AppHeader } from "@/components/app-header";
 import { ApmFlowMap, type ApmFlowCounts } from "@/components/apm-flow";
+import { AutoAnalyticsSection } from "@/components/auto-analytics";
+import { AutoComboTable } from "@/components/auto-combo-table";
 import { Journal } from "@/components/journal";
 import { DeepAnalysis } from "@/components/analysis";
 import { StrategyPies } from "@/components/strategy-pies";
@@ -1077,6 +1079,10 @@ export default function StatsPage() {
 
               {/* tabs bottom — Equity / Win rate / Exits */}
               {bottomTabs}
+
+              {/* MVSTAT — Analytics chi tiet book A/B/C/D + Win rate by pair/TF (tu /auto) */}
+              <AutoAnalyticsSection lang={lang} />
+              <AutoComboTable lang={lang} />
 
               {/* Rail xep chong cho man <2xl */}
               <div className="grid gap-3 lg:grid-cols-2 2xl:hidden">{renderRail()}</div>

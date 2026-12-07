@@ -20,7 +20,6 @@ import { AlertTriangle, ArrowLeftRight, Bot, BrainCircuit, Landmark } from "luci
 import { AutoTopbar } from "@/components/auto/topbar";
 import { AppHeader } from "@/components/app-header";
 import { CommandBrief } from "@/components/auto/command-brief";
-import { AutoAnalytics } from "@/components/auto-analytics";
 import { AutoPanel } from "@/components/auto-panel";
 import { BinanceApiCard } from "@/components/binance-api-card";
 import { StrategyCards } from "@/components/strategy-cards";
@@ -483,7 +482,6 @@ export default function AutoPage() {
               />
             </div>
             <div className="min-h-0 overflow-y-auto rounded-md border border-white/10 bg-black/70 p-2.5 desk-scroll">
-              <AutoAnalyticsSection lang={lang} />
             </div>
           </div>
         </main>
@@ -528,25 +526,3 @@ export default function AutoPage() {
 
 // ── Analytics — fetch /api/autotrade rieng (30s): component thuan display
 //    nhan AutoState; fetch tach khoi AutoPanel to not poll kep.
-
-function AutoAnalyticsSection({ lang }: { lang: Lang }) {
-  const [auto, setAuto] = useState<AutoState | null>(null);
-  useEffect(() => {
-    let alive = true;
-    const load = async () => {
-      try {
-        const st = await fetchAutoState();
-        if (alive) setAuto(st);
-      } catch {
-        /* giu old */
-      }
-    };
-    void load();
-    const id = window.setInterval(() => void load(), 30_000);
-    return () => {
-      alive = false;
-      window.clearInterval(id);
-    };
-  }, []);
-  return <AutoAnalytics lang={lang} auto={auto} />;
-}

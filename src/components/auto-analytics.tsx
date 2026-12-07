@@ -6,11 +6,11 @@
 // TB/streak), duong von SVG thuan, bang theo ly do thoat / theo symbol / theo
 // khung / theo chieu, and 12 closed trade gan most.
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { fmtPrice, t, type Lang } from "@/lib/i18n";
-import type { AutoAnalytics, AutoState, BookKey } from "@/lib/autotrade";
+import { fetchAutoState, type AutoAnalytics, type AutoState, type BookKey } from "@/lib/autotrade";
 
 const num = (x: number, d = 2): string => String(Math.round(x * 10 ** d) / 10 ** d);
 const pctClass = (x: number): string => (x > 0 ? "text-emerald-400" : x < 0 ? "text-rose-400" : "text-zinc-400");
@@ -199,4 +199,28 @@ export function AutoAnalytics({ lang, auto }: { lang: Lang; auto: AutoState | nu
       </CardContent>
     </Card>
   );
+}
+
+// ─── Wrapper tu fetch (MVSTAT — chuyen tu /auto qua /stats) ── poll 30s ─────
+
+export function AutoAnalyticsSection({ lang }: { lang: Lang }) {
+  const [auto, setAuto] = useState<AutoState | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const load = async () => {
+      try {
+        const st = await fetchAutoState();
+        if (alive) setAuto(st);
+      } catch {
+        /* giu old */
+      }
+    };
+    void load();
+    const id = window.setInterval(() => void load(), 30_000);
+    return () => {
+      alive = false;
+      window.clearInterval(id);
+    };
+  }, []);
+  return <AutoAnalytics lang={lang} auto={auto} />;
 }

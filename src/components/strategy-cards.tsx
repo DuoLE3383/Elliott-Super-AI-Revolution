@@ -1,16 +1,13 @@
 "use client";
 
-// ─── StrategyCards (v0.3.12 redesign) — Strategy Control Center above /auto ────
-// Theo mockup: section header (icon + tieu de + legend + nut Auto-Flip), 4 card
-// A/B/C/D — badge chu cai, ten + mo ta, pill trang thai (● ON / ⏸ STANDBY),
-// 3 hang so (Net ROI · WR Closed · Closed/Open), sparkline duong von that,
-// nut STOP/START vien mau. LOGIC GIU NGUYEN 0.2.98: co A/C hydrate tu engine,
-// book B theo cfg.on, toggleBook POST sync rieng, LIVE mirror not dung toi.
-// START ALL / STOP ALL already doi up Topbar (trang so huu setAll).
+// ─── StrategyCards (DESKTBL v1) — bảng dữ liệu mono kiểu /desk ──────────────
+// Bỏ hết card: 1 bảng dày đặc, hàng ~24px, font mono 10px, border-white/10,
+// bg-black/75 — giống hệt time&sales của /desk. Cột:
+//   # | STRATEGY | STATUS | PNL | WR | C/O | ACTION
+// LOGIC GIỮ NGUYÊN 0.2.98: arena/engine poll, cap từ useCapital, toggleBook
+// POST sync riêng, advice heuristic, Auto-Flip switch, LIVE mirror.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Play, Square } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { t, type Lang } from "@/lib/i18n";
 import { useCapital } from "@/components/auto/metric-tiles";
 import type { BookStats, EquityPoint } from "@/lib/arena";
@@ -37,7 +34,7 @@ interface Props {
   cfgOn: boolean;
   /** patch cfg bat ky (autoFlip...) — same nguon patchCfg of trang */
   onCfgPatch: (patch: Record<string, unknown>) => void;
-  /** bat/tat book B (cfg.on) — dung cho nut START/STOP card B */
+  /** bat/tat book B (cfg.on) — dung cho nut START/STOP hang B */
   onCfgToggle: (on: boolean) => void;
   books: { a: boolean; c: boolean; d: boolean };
   onToggleBooks: (patch: { a?: boolean; c?: boolean }) => void;
@@ -73,47 +70,15 @@ export function strategyAdvice(
   return out;
 }
 
-/** sparkline vung theo mau accent — tu duong von book (that) or phang. */
-function CardSpark({ equity, color }: { equity: EquityPoint[] | undefined; color: string }) {
-  const pts = (equity ?? []).map((p) => p.capital).slice(-40);
-  if (pts.length < 2) {
-    return (
-      <svg viewBox="0 0 200 36" className="h-5 w-full" aria-hidden>
-        <path d="M2,26 L198,26" stroke={color} strokeOpacity="0.22" strokeWidth="1.4" strokeDasharray="4 4" fill="none" />
-      </svg>
-    );
-  }
-  const min = Math.min(...pts);
-  const max = Math.max(...pts);
-  const W = 200;
-  const H = 36;
-  const d = pts
-    .map((p, i) => {
-      const x = (i / (pts.length - 1)) * W;
-      const y = H - 3 - ((p - min) / (max - min || 1)) * (H - 8);
-      return `${i === 0 ? "M" : "L"}${x.toFixed(2)},${y.toFixed(2)}`;
-    })
-    .join(" ");
-  return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="h-5 w-full" aria-hidden>
-      <path d={`${d} L${W},${H} L0,${H} Z`} fill={color} fillOpacity="0.13" />
-      <path d={d} fill="none" stroke={color} strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-interface CardSpec {
+interface RowSpec {
   id: "a" | "b" | "c" | "d";
   letter: string;
   name: string;
   sub: string;
-  accent: string; // hex cho sparkline
-  badge: string; // classes badge chu cai
-  border: string;
-  title: string;
-  pillOn: string;
-  icon: React.ReactNode;
+  dot: string;
 }
+
+const ROW_COLS = "grid grid-cols-[20px_minmax(0,1fr)_92px_76px_46px_46px_70px] items-center gap-x-2";
 
 export function StrategyCards({ lang, cfgOn, onCfgPatch, onCfgToggle, books, onToggleBooks, onPushToast }: Props) {
   const [arena, setArena] = useState<ArenaLite | null>(null);
@@ -181,84 +146,15 @@ export function StrategyCards({ lang, cfgOn, onCfgPatch, onCfgToggle, books, onT
   };
   const advice = arena ? strategyAdvice([{ id: "a", s: arena.a }, { id: "b", s: arena.b }, { id: "c", s: arena.c }]) : [];
 
-  // ── mo ta 4 book — text theo ngon ngu, giu key i18n old
-  const SPECS: CardSpec[] = [
-    {
-      id: "a",
-      letter: "A",
-      name: t(lang, "strat.a.name"),
-      sub: t(lang, "strat.a.sub"),
-      accent: "#f59e0b",
-      badge: "border-amber-600/60 bg-amber-950/50 text-amber-300",
-      border: "border-amber-500/30 hover:border-amber-500/60",
-      title: "text-amber-300",
-      pillOn: "border-emerald-600/70 bg-emerald-950/40 text-emerald-300",
-      icon: (
-        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden>
-          <path d="M3 20 L9 8 L13 15 L16 10 L21 20 Z" fill="none" stroke="#f59e0b" strokeWidth="1.8" strokeLinejoin="round" />
-        </svg>
-      ),
-    },
-    {
-      id: "b",
-      letter: "B",
-      name: t(lang, "strat.b.name"),
-      sub: t(lang, "strat.b.sub"),
-      accent: "#22d3ee",
-      badge: "border-cyan-600/60 bg-cyan-950/50 text-cyan-300",
-      border: "border-cyan-500/30 hover:border-cyan-500/60",
-      title: "text-cyan-300",
-      pillOn: "border-emerald-600/70 bg-emerald-950/40 text-emerald-300",
-      icon: (
-        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden>
-          <rect x="4" y="12" width="3" height="8" rx="1" fill="#22d3ee" fillOpacity="0.8" />
-          <rect x="10.5" y="7" width="3" height="13" rx="1" fill="#22d3ee" fillOpacity="0.8" />
-          <rect x="17" y="3" width="3" height="17" rx="1" fill="#22d3ee" fillOpacity="0.8" />
-        </svg>
-      ),
-    },
-    {
-      id: "c",
-      letter: "C",
-      name: t(lang, "strat.c.name"),
-      sub: t(lang, "strat.c.sub"),
-      accent: "#a855f7",
-      badge: "border-violet-600/60 bg-violet-950/50 text-violet-300",
-      border: "border-violet-500/30 hover:border-violet-500/60",
-      title: "text-violet-300",
-      pillOn: "border-emerald-600/70 bg-emerald-950/40 text-emerald-300",
-      icon: (
-        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden>
-          <circle cx="12" cy="5" r="2.2" fill="#a855f7" fillOpacity="0.85" />
-          <circle cx="5" cy="17" r="2.2" fill="#a855f7" fillOpacity="0.85" />
-          <circle cx="19" cy="17" r="2.2" fill="#a855f7" fillOpacity="0.85" />
-          <path d="M12 7.2 L6 15 M12 7.2 L18 15 M7.2 17 H16.8" stroke="#a855f7" strokeWidth="1.4" />
-        </svg>
-      ),
-    },
-    {
-      id: "d",
-      letter: "D",
-      name: t(lang, "strat.d.name"),
-      sub: t(lang, "strat.d.sub"),
-      accent: "#14b8a6",
-      badge: "border-teal-600/60 bg-teal-950/50 text-teal-300",
-      border: "border-teal-500/30 hover:border-teal-500/60",
-      title: "text-rose-300",
-      pillOn: "border-emerald-600/70 bg-emerald-950/40 text-emerald-300",
-      icon: (
-        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden>
-          <path d="M12 3 C12 3 6 10 6 14.5 A6 6 0 0 0 18 14.5 C18 10 12 3 12 3 Z" fill="none" stroke="#14b8a6" strokeWidth="1.8" strokeLinejoin="round" />
-          <path d="M9.5 15 A2.5 2.5 0 0 0 12 17.5" fill="none" stroke="#14b8a6" strokeWidth="1.3" strokeLinecap="round" />
-        </svg>
-      ),
-    },
+  // DESKTBL — 4 hàng A/B/C/D, chỉ còn data, không icon/sparkline
+  const ROWS: RowSpec[] = [
+    { id: "a", letter: "A", name: t(lang, "strat.a.name"), sub: t(lang, "strat.a.sub"), dot: "text-amber-400" },
+    { id: "b", letter: "B", name: t(lang, "strat.b.name"), sub: t(lang, "strat.b.sub"), dot: "text-cyan-400" },
+    { id: "c", letter: "C", name: t(lang, "strat.c.name"), sub: t(lang, "strat.c.sub"), dot: "text-violet-400" },
+    { id: "d", letter: "D", name: t(lang, "strat.d.name"), sub: t(lang, "strat.d.sub"), dot: "text-teal-400" },
   ];
 
-  const equityOf = (id: "a" | "b" | "c"): EquityPoint[] | undefined =>
-    id === "a" ? arena?.aEquity : id === "b" ? arena?.bEquity : arena?.cEquity;
-
-  /** trang thai each book: on → "● ON"; off → "⏸ STANDBY" (theo mockup) */
+  /** trang thai each book: on → "● ON"; off → "○ STANDBY" */
   const isOn = (id: "a" | "b" | "c" | "d"): boolean => {
     if (id === "b") return cfgOn || liveOn;
     if (id === "d") return ((books as Record<string, boolean | undefined>).d ?? true) === true;
@@ -268,177 +164,116 @@ export function StrategyCards({ lang, cfgOn, onCfgPatch, onCfgToggle, books, onT
   const adviceMap = new Map(advice.map((x) => [x.id, x]));
 
   return (
-    <section className="min-w-0">
-      {/* DESKMERGE */}
-      {/* DESK2 */}
-      {/* AUTOSLIM: card nho giong /desk */}
-      {/* section header — icon + title + legend + Auto-Flip */}
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5">
-          <span className="flex h-6 w-6 items-center justify-center rounded-md border border-sky-700/50 bg-sky-950/40">
-            {/* crosshair */}
-            <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden>
-              <circle cx="12" cy="12" r="7.5" fill="none" stroke="#38bdf8" strokeWidth="1.6" />
-              <path d="M12 2 V7 M12 17 V22 M2 12 H7 M17 12 H22" stroke="#38bdf8" strokeWidth="1.6" strokeLinecap="round" />
-              <circle cx="12" cy="12" r="1.6" fill="#38bdf8" />
-            </svg>
-          </span>
-          <div>
-            <h2 className="text-[12px] font-bold leading-tight text-white">
-              Strategy Status
-            </h2>
-            <p className="text-[10px] leading-tight text-zinc-500">
-              Four strategies — one intelligent engine
-            </p>
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
-          {/* legend — 3 trang thai nhu mockup */}
-          <div className="hidden items-center gap-3 text-[10px] text-zinc-500 sm:flex">
-            <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-emerald-500" /> Running</span>
-            <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-amber-500" /> Standby</span>
-            <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-rose-500" /> Stopped</span>
-          </div>
-          {/* Auto-Flip toggle — cfg.autoFlip that; ✦ + help "?" kieu mockup */}
-          <div className="flex items-center gap-1.5 rounded-full border border-white/10 bg-black/60 pl-2 pr-1 py-1">
-            <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden>
-              <path d="M12 2 L13.7 8.3 L20 6.5 L15.6 11.2 L20 16 L13.7 14.9 L12 21 L10.3 14.9 L4 16 L8.4 11.2 L4 6.5 L10.3 8.3 Z" fill="#22d3ee" fillOpacity="0.85" />
-            </svg>
-            <span className="text-[10px] font-semibold uppercase tracking-wide text-zinc-400">Auto-Flip</span>
+    <section
+      aria-label="Strategy status"
+      className="overflow-hidden rounded-md border border-white/10 bg-black/75 shadow-[inset_0_0_22px_rgba(0,0,0,0.6)]"
+    >
+      {/* header bar kiểu /desk */}
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-white/[0.04] px-2.5 py-1.5">
+        <span className="min-w-0 truncate text-[10px] tracking-wider text-zinc-400">
+          strategy status · 4 books
+        </span>
+        <span className="flex shrink-0 items-center gap-2.5">
+          {liveOn && (
+            <span className="rounded bg-emerald-400/15 px-1 py-px text-[8px] font-bold tracking-[0.14em] text-emerald-400">LIVE</span>
+          )}
+          <span className="flex items-center gap-1.5 text-[8.5px] tracking-[0.16em] text-zinc-500">
+            AUTO-FLIP
             <AutoFlipSwitch lang={lang} onCfgPatch={onCfgPatch} />
-            <span
-              className="flex h-4 w-4 items-center justify-center rounded-full border border-white/15 text-[9px] font-bold text-zinc-500"
-              title={t(lang, "auto.flip.tip", { s: 0, a: "0", c: "0" })}
-              aria-hidden
-            >
-              ?
-            </span>
-          </div>
-        </div>
+          </span>
+        </span>
       </div>
 
-      {/* 4 card chien luoc */}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        {SPECS.map((spec) => {
-          const st = statsOf(spec.id);
-          const on = isOn(spec.id);
-          const bk = cap?.books?.[spec.id.toUpperCase() as "A" | "B" | "C" | "D"];
-          const adv = adviceMap.get(spec.id as "a" | "b" | "c");
-          return (
-            <article
-              key={spec.id}
-              className={`group relative flex flex-col overflow-hidden rounded-md border border-white/10 bg-black/60 p-2 transition-colors ${spec.border}`}
-              style={{ boxShadow: on ? `0 0 18px ${spec.accent}22` : undefined }}
-            >
-              {/* header card: badge chu + ten + pill trang thai */}
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex min-w-0 items-center gap-2">
-                  <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border font-mono text-[10px] font-black ${spec.badge}`}>
-                    {spec.letter}
+      {/* hàng tiêu đề cột */}
+      <div className={`${ROW_COLS} shrink-0 border-b border-white/5 px-2 py-[3px] text-[8px] tracking-[0.14em] text-zinc-600`}>
+        <span>#</span>
+        <span>STRATEGY</span>
+        <span>STATUS</span>
+        <span className="text-right">PNL</span>
+        <span className="text-right">WR</span>
+        <span className="text-right">C/O</span>
+        <span className="text-right">ACTION</span>
+      </div>
+
+      {ROWS.map((row) => {
+        const st = statsOf(row.id);
+        const on = isOn(row.id);
+        const bk = cap?.books?.[row.id.toUpperCase() as "A" | "B" | "C" | "D"];
+        const adv = adviceMap.get(row.id as "a" | "b" | "c");
+        return (
+          <div key={row.id}>
+            <div className={`${ROW_COLS} border-b border-white/5 px-2 py-1 text-[10px] leading-4 odd:bg-white/[0.015]`}>
+              <span className={`shrink-0 font-mono text-[10px] font-bold ${row.dot}`}>{row.letter}</span>
+              <span className="min-w-0 truncate text-zinc-300" title={row.sub}>
+                {row.name}
+                {row.id === "c" && eng?.wyckoff?.status && (
+                  <span className="ml-1.5 text-[9px] text-zinc-600">
+                    {eng.wyckoff.breadth != null ? `breadth ${num(eng.wyckoff.breadth, 0)}% · ` : ""}
+                    {eng.wyckoff.status}
                   </span>
-                  <div className="min-w-0">
-                    <h3 className={`whitespace-normal leading-snug text-[11px] font-bold leading-tight ${spec.title}`}>{spec.name}</h3>
-                    <p className="whitespace-normal leading-snug text-[10px] leading-tight text-zinc-500" title={spec.sub}>{spec.sub}</p>
-                  </div>
-                </div>
+                )}
+              </span>
+              <span className="shrink-0 font-mono text-[9.5px]">
                 {on ? (
-                  <span className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[9px] font-bold ${spec.pillOn}`}>
+                  <span className="flex items-center gap-1 text-emerald-400">
                     <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" aria-hidden />
                     ON
                   </span>
                 ) : (
-                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-700/60 bg-amber-950/30 px-2 py-0.5 text-[9px] font-bold text-amber-300">
-                    ⏸ STANDBY
-                  </span>
+                  <span className="text-amber-500/80">○ STANDBY</span>
                 )}
-              </div>
-
-              {/* icon accent + sparkline */}
-              <div className="mt-2.5 flex items-center gap-2">
-                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-zinc-800 bg-[#0b1424]">{spec.icon}</span>
-                <div className="min-w-0 flex-1">
-                  <CardSpark equity={equityOf(spec.id as "a" | "b" | "c")} color={spec.accent} />
-                </div>
-              </div>
-
-              {/* metric rows */}
-              <dl className="mt-2 grid grid-cols-2 gap-x-2 gap-y-1 font-mono text-[11px]">
-                <dt className="text-zinc-500">PnL</dt>
-                <dd className={`text-right font-bold ${bk?.pnlUsd == null ? "text-zinc-500" : bk.pnlUsd >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
-                  {bk?.pnlUsd == null ? "—" : `${bk.pnlUsd >= 0 ? "+" : "−"}$${Math.abs(bk.pnlUsd).toFixed(2)}`}
-                </dd>
-                <dt className="text-zinc-500">WR (Closed)</dt>
-                <dd className="text-right font-bold text-zinc-200">{bk?.wr != null ? `${num(bk.wr)}%` : "—"}</dd>
-                <dt className="text-zinc-500">Closed / Open</dt>
-                <dd className="text-right font-bold text-zinc-200">{st ? `${st.nClosed} / ${st.nOpen}` : "0 / 0"}</dd>
-              </dl>
-
-              {/* de xuat (if has) — mot dong small */}
-              {adv && adv.action !== "hold" && (
-                <p className={`mt-1.5 whitespace-normal leading-snug rounded-md border px-1.5 py-1 text-[9px] leading-snug ${adv.action === "on" ? "border-emerald-800/60 bg-emerald-950/30 text-emerald-300" : "border-rose-800/60 bg-rose-950/30 text-rose-300"}`} title={adv.reason}>
-                  {adv.action === "on" ? "Advice: ON" : "Advice: OFF"} — {adv.reason}
-                </p>
-              )}
-
-              {/* dong trang thai engine (C/D breadth) */}
-              {spec.id === "c" && eng?.wyckoff?.status && (
-                <p className="mt-1.5 whitespace-normal leading-snug font-mono text-[9px] text-zinc-600" title={eng.wyckoff.status}>
-                  {eng.wyckoff.breadth != null ? `breadth ${num(eng.wyckoff.breadth, 0)}% · ` : ""}{eng.wyckoff.status}
-                </p>
-              )}
-
-              {/* nut START/STOP */}
-              <div className="mt-auto pt-2.5">
-                {spec.id === "b" ? (
-                  <Button
-                    size="sm"
-                    variant="outline"
+              </span>
+              <span className={`shrink-0 text-right font-mono tabular-nums ${bk?.pnlUsd == null ? "text-zinc-600" : bk.pnlUsd >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
+                {bk?.pnlUsd == null ? "—" : `${bk.pnlUsd >= 0 ? "+" : "−"}$${Math.abs(bk.pnlUsd).toFixed(2)}`}
+              </span>
+              <span className="shrink-0 text-right font-mono tabular-nums text-zinc-300">{bk?.wr != null ? `${num(bk.wr)}%` : "—"}</span>
+              <span className="shrink-0 text-right font-mono tabular-nums text-zinc-400">{st ? `${st.nClosed}/${st.nOpen}` : "0/0"}</span>
+              <span className="flex shrink-0 items-center justify-end">
+                {row.id === "b" ? (
+                  <button
+                    type="button"
                     onClick={() => onCfgToggle(!cfgOn)}
-                    className={`h-7 w-full rounded-md text-[10px] font-bold ${
+                    className={`rounded border px-1.5 py-px text-[9px] font-bold tracking-wider ${
                       cfgOn
-                        ? "border-rose-700/70 bg-rose-950/20 text-rose-300 hover:bg-rose-950/40"
-                        : "border-emerald-600/70 bg-emerald-950/20 text-emerald-300 hover:bg-emerald-950/40"
+                        ? "border-rose-500/40 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20"
+                        : "border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20"
                     }`}
                   >
-                    {cfgOn ? <Square className="h-3 w-3 fill-current" /> : <Play className="h-3 w-3 fill-current" />}
                     {cfgOn ? t(lang, "auto.stop") : t(lang, "auto.start")}
-                  </Button>
+                  </button>
                 ) : (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => void toggleBook({ [spec.id]: !on } as { a?: boolean; c?: boolean })}
-                    className={`h-7 w-full rounded-md text-[10px] font-bold ${
+                  <button
+                    type="button"
+                    onClick={() => void toggleBook({ [row.id]: !on } as { a?: boolean; c?: boolean })}
+                    className={`rounded border px-1.5 py-px text-[9px] font-bold tracking-wider ${
                       on
-                        ? "border-rose-700/70 bg-rose-950/20 text-rose-300 hover:bg-rose-950/40"
-                        : "border-emerald-600/70 bg-emerald-950/20 text-emerald-300 hover:bg-emerald-950/40"
+                        ? "border-rose-500/40 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20"
+                        : "border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20"
                     }`}
                   >
-                    {on ? <Square className="h-3 w-3 fill-current" /> : <Play className="h-3 w-3 fill-current" />}
                     {on ? t(lang, "auto.stop") : t(lang, "auto.start")}
-                  </Button>
+                  </button>
                 )}
+              </span>
+            </div>
+            {adv && adv.action !== "hold" && (
+              <div className="border-b border-white/5 bg-white/[0.015] px-2 py-[2px] text-[9px] leading-[13px]">
+                <span className={adv.action === "on" ? "text-emerald-400" : "text-rose-400"}>
+                  {adv.action === "on" ? "▲ advice: on" : "▼ advice: off"}
+                </span>
+                <span className="ml-1.5 text-zinc-500">{adv.reason}</span>
               </div>
-            </article>
-          );
-        })}
-      </div>
-
-      {/* trang thai live — mot dong ngan */}
-      {liveOn && (
-        <p className="mt-2 rounded-lg border border-emerald-800/60 bg-emerald-950/30 px-3 py-1 text-[11px] text-emerald-300">
-          {t(lang, "strat.liveOn")}
-        </p>
-      )}
+            )}
+          </div>
+        );
+      })}
     </section>
   );
 }
 
-/** Switch Auto-Flip that — tach component to giu state cuc bo gon. */
+/** Switch Auto-Flip nhỏ — giữ nguyên logic poll/patch 15s. */
 function AutoFlipSwitch({ lang, onCfgPatch }: { lang: Lang; onCfgPatch: (patch: Record<string, unknown>) => void }) {
   const [on, setOn] = useState<boolean | null>(null);
-  // after when user bam, skip poll ~15s — tranh flip hinh do engine tra gia tri
-  // old before when sync POST of trang kip toi (day up qua useEffect cfg).
   const patchedAtRef = useRef(0);
   useEffect(() => {
     let alive = true;
@@ -476,9 +311,9 @@ function AutoFlipSwitch({ lang, onCfgPatch }: { lang: Lang; onCfgPatch: (patch: 
         setOn(next);
         onCfgPatch({ autoFlip: next });
       }}
-      className={`relative h-[18px] w-[34px] rounded-full transition-colors ${cur ? "bg-emerald-500" : "bg-zinc-700"}`}
+      className={`relative h-[14px] w-[26px] rounded-full transition-colors ${cur ? "bg-emerald-500" : "bg-zinc-700"}`}
     >
-      <span className={`absolute top-[2px] h-[14px] w-[14px] rounded-full bg-white transition-all ${cur ? "left-[18px]" : "left-[2px]"}`} />
+      <span className={`absolute top-[2px] h-[10px] w-[10px] rounded-full bg-white transition-all ${cur ? "left-[14px]" : "left-[2px]"}`} />
     </button>
   );
 }

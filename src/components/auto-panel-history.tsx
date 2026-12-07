@@ -480,43 +480,6 @@ export function AutoHistory(props: any) {
           )}
         </div>
 
-        {/* win-rate by pair × timeframe */}
-        {(auto?.byCombo?.length ?? 0) > 0 && (
-          <div className="border-t border-zinc-800 pt-2">
-            <p className="text-[11px] font-medium uppercase tracking-wide text-zinc-500">{t(lang, "auto.combo.title")}</p>
-            <div className="mt-1.5 overflow-hidden rounded-lg border border-zinc-800">
-              <div className="grid grid-cols-[1fr_30px_44px_44px_54px_64px] gap-x-1 border-b border-zinc-800 bg-zinc-950/60 px-2 py-1 text-[9px] font-semibold uppercase tracking-wide text-zinc-500">
-                <span>{t(lang, "auto.col.pair")}</span>
-                <span>{t(lang, "auto.col.tf")}</span>
-                <span className="text-right">{t(lang, "auto.combo.col.trades")}</span>
-                <span className="text-right">{t(lang, "auto.combo.col.win")}</span>
-                <span className="text-right">{t(lang, "auto.combo.col.net")}</span>
-                <span className="text-right">TOTAL PNL</span>
-              </div>
-              <div className="rail-scroll max-h-36 overflow-y-auto">
-                {(auto?.byCombo ?? []).map((c: any) => (
-                  <button
-                    key={`${c.symbol}-${c.interval}`}
-                    type="button"
-                    onClick={() => onPickPair(c.symbol, c.interval)}
-                    className="grid w-full grid-cols-[1fr_30px_44px_44px_54px_64px] items-center gap-x-1 px-2 py-1 text-left font-mono text-[10px] hover:bg-zinc-800/60"
-                  >
-                    <span className="whitespace-normal leading-snug text-zinc-200">{c.symbol}</span>
-                    <span className="text-zinc-500">{c.interval}</span>
-                    <span className="text-right text-zinc-400">{c.closed}</span>
-                    <span className={`text-right font-bold ${c.winRate >= 50 ? "text-emerald-400" : "text-rose-400"}`}>{c.winRate.toFixed(2)}%</span>
-                    <span className={`text-right ${(c.netPnlPct ?? 0) >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
-                      {c.netPnlPct >= 0 ? "+" : ""}
-                      {c.netPnlPct.toFixed(2)}%
-                    </span>
-                    <span className="text-right text-zinc-300">{(() => { const _t = (closedHist ?? []).filter((x: any) => x.symbol === c.symbol && x.interval === c.interval).reduce((s: number, x: any) => s + ((x.stakeAmt ?? ((x.capitalBefore ?? capitalNow) * (x.stakePct ?? 100) / 100)) * ((x.pnlPct ?? 0) / 100)), 0); return `${_t >= 0 ? "+$" : "-$"}${Math.abs(_t).toFixed(2)}`; })()}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-            <p className="mt-1 text-[10px] leading-snug text-zinc-600">{t(lang, "auto.combo.hint")}</p>
-          </div>
-        )}
 
         {/* history */}
         <div className="border-t border-zinc-800 pt-2">
