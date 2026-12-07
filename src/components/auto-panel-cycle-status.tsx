@@ -28,15 +28,7 @@ function GateTicker() {
       : "";
   const line = [format(pass, "Inverse gate PASS"), format(block, "Inverse gate BLOCK")].filter(Boolean).join("  ·  ");
   if (!line) return null;
-  return (
-    <div className="overflow-hidden border-b border-zinc-800 px-4 py-1.5">
-      <style>{`.gate-marquee{display:inline-block;white-space:nowrap;animation:gate-scroll 28s linear infinite}.gate-marquee:hover{animation-play-state:paused}@keyframes gate-scroll{from{transform:translateX(0)}to{transform:translateX(-50%)}}`}</style>
-      <div className="gate-marquee font-mono text-zinc-300">
-        <span>{line} &nbsp;·&nbsp; </span>
-        <span>{line}</span>
-      </div>
-    </div>
-  );
+  return null;
 }
 
 type RecentTrade = {
