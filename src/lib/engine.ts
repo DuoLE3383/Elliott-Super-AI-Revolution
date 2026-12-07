@@ -3207,8 +3207,8 @@ export async function startEngineScheduler(): Promise<void> {
       if (p.cfg.statHourly || p.cfg.statDaily) {
         await pushAutoDigests({ hourly: p.cfg.statHourly, daily: p.cfg.statDaily }).catch(() => undefined);
       }
-      // 5-min bucket — verdicts "TOP coin" (scan refresh included; KHONG gui TG)
-      const b5 = Math.floor(Date.now() / (5 * 60_000));
+      // SCAN-BUCKET-15M — scan refresh + TOP-coin verdicts every 15 min (no TG send)
+      const b5 = Math.floor(Date.now() / (15 * 60_000));
       if ((p.cfg.broadcast || p.cfg.on) && b5 !== lastBcast.bucket) {
         lastBcast.bucket = b5;
         await broadcastTick().catch((e) => console.error(`[engine] broadcast tick: ${e instanceof Error ? e.message : e}`));

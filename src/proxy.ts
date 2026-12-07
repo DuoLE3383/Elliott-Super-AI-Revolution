@@ -37,6 +37,14 @@ export async function proxy(req: NextRequest) {
 
   const { pathname, search } = req.nextUrl;
   if (pathname.startsWith("/api/")) {
+    // WATCHDOG-LOOPBACK — the local watchdog probes /api/engine and
+    // /api/llm/test without a session cookie. Exempt those two ONLY for
+    // loopback hosts so the public tunnel stays fully gated (401 there).
+    const host = req.headers.get("host") || "";
+    const loopback = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(host);
+    if (loopback && (pathname === "/api/engine" || pathname === "/api/llm/test")) {
+      return NextResponse.next();
+    }
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
   const url = req.nextUrl.clone();
