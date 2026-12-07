@@ -25,6 +25,14 @@ import {
 } from "./llm-pool";
 
 export const LLM_VERDICT_TIMEOUT_MS = 60_000;
+
+// OFFICERGATE — score floor for the pre-LLM officer gate, synced from the
+// engine each cycleTick via setOfficerMinScore(). Fallback order: env
+// OFFICER_GATE_MIN, then 55 (legacy) until the engine pushes a value.
+let officerMinScore = pval("OFFICER_GATE_MIN", 55);
+export function setOfficerMinScore(v: number): void {
+  if (Number.isFinite(v) && v > 0) officerMinScore = Math.round(v);
+}
 const VERDICT_CACHE_TTL_MS = 15 * 60_000;
 const verdictCache = new Map<string, { verdict: LlmVerdict; expiresAt: number }>();
 export function resetLlmVerdictCacheForTest(): void {
@@ -253,9 +261,9 @@ const SYSTEM_PROMPT = [
   "A gradient-boosted tree model picked a setup. Review it against the rubric and reply with ONLY one JSON object:",
   '{"verdict":"go"|"skip","confidence":0..1,"reasons":["..."]}',
   "Hard safety rules: SL needed above its configured parameter => skip; C gate failOpen => ALLOW with warning (no data, fail-open true - do not skip). C no_signal is PASS; stale/unavailable klines => skip and wait; DCA already open for this coin => skip; do not approve when the provider pool has no healthy provider.",
-  "Market context (session + universe) is ground truth like checks: if session is dead hours (Asia 02:00-06:00 VN, low volume) + breadth <40% + BTC chop/range + score <55, prefer skip (advisory, not hard). If BTC trend_down, MUST skip LONG alt. If breadth >65% + BTC trend_up, LONG gets +confidence. If scan shows >30 candidates passing gate at once, it is FOMO crowded - MUST demand prob>=0.62 and score>=55, else skip.",
+  "Market context (session + universe) is ground truth like checks: if session is dead hours (Asia 02:00-06:00 VN, low volume) + breadth <40% + BTC chop/range + score below the engine gate threshold, prefer skip (advisory, not hard). If BTC trend_down, MUST skip LONG alt. If breadth >65% + BTC trend_up, LONG gets +confidence. If scan shows >30 candidates passing gate at once, it is FOMO crowded - MUST demand prob>=0.62 and a score clearly above the gate threshold, else skip.",
   "Skip only when: liquidation would be hit before the SL, round-trip fees invert the payoff, or the stake is oversized. Do NOT skip just for modest AUC/ACC or session affinity: the engine gate already checked them.",
-  "OFFICER GATE PASS: score <55 => MUST skip (gate NOT passed), even if all other checks pass. score >=55 is the minimum to consider go (matches lowest agent ZEUS 55). Never approve a setup with score <55.",
+  "OFFICER GATE PASS: if the checks block shows gate_check NOT passed (score below the engine gate threshold) => MUST skip, even if all other checks pass. gate_check is the single source of truth for the score threshold — never invent or recompute a number for it.",
   "Approve otherwise. Max 3 reasons, each under 90 characters, English, no markdown.",
   // Anti-hallucination rule: the checks block in the user prompt is ground truth; the model must not contradict it.
   "The user prompt ends with a checks block computed by code (rr_check / fee_check / coinflip_check / liq_check / gate_check / sample_base) — treat it as ground truth: never contradict it, never recompute it.",
@@ -550,10 +558,12 @@ export function factCheckReasons(reasons: string[], s: LlmSetup, verdict: "go" |
     }
     if (typeof s.score !== "number" && /\bscore\b/i.test(low))
       return `${reason} ⚠ fact-check: this setup carries no score — score claims are invented`;
-    if (typeof s.score === "number" && s.score >= 55 && /score\s*<\s*55/i.test(low))
-      return `${reason} ⚠ fact-check: score=${s.score.toFixed(2)} >= 55 — contradicts gate_check`;
+    // OFFICERGATE — threshold-agnostic: gate_check PASSED contradicts any
+    // "score below threshold" claim → drop the reason entirely (no invented note)
+    if (s.gatePassed === true && /score\s*<\s*\d+|score[^.]{0,32}(below|under)[^.]{0,24}(gate|threshold)/i.test(low))
+      return "";
     return reason;
-  });
+  }).filter((r) => r.length > 0);
 }
 
 /** Bo khoi suy nghi <think>…</think> of model think-mode (DeepSeek V3-style
@@ -927,10 +937,11 @@ export async function llmReview(
     console.log(`[llm] ${s.symbol} ${s.interval} | provider=code | verdict=SKIP | reason=${hard[0]} | fallback=none | time=0.0s`);
     return { verdict: "skip", confidence: 1, reasons: hard, ms: 0 };
   }
-  // OFFICER GATE PASS (code) - score <55 skip ngay, khong goi LLM.
-  // Khop SYSTEM_PROMPT + agent thap nhat ZEUS 55. Prompt co the bi lo, code thi khong.
-  if (typeof s.score === "number" && s.score < 55) {
-    return { verdict: "skip", confidence: 1, reasons: [`score ${s.score.toFixed(2)} < officer gate 55`], ms: 0 };
+  // OFFICERGATE (code) — score below the effective officer floor skips before
+  // any LLM call. Floor synced from the engine cfg each cycleTick
+  // (setOfficerMinScore); fallback env OFFICER_GATE_MIN, then 55.
+  if (typeof s.score === "number" && s.score < officerMinScore) {
+    return { verdict: "skip", confidence: 1, reasons: [`score ${s.score.toFixed(2)} < officer gate ${officerMinScore}`], ms: 0 };
   }
   const key = `${url}|${model}|${JSON.stringify(s)}`;
   const now = Date.now();

@@ -84,6 +84,7 @@ import { startWyckoffEngine, wyckoffEngineStatus } from "./wyckoff-engine";
 import { startLiquidEngine } from "./liquid-engine";
 import { getBooksFlags, setBooksFlags } from "./books-flags";
 import { liveClose, liveOpen } from "./binance-live";
+import { setOfficerMinScore } from "./llm";
 import { binanceStatus, effectiveKeys, testBinanceKeys } from "./binance-keys";
 import { XgbPoolNode, xgbPoolAvailable, xgbPoolSize } from "./xgb-pool-node";
 import { labCfgOf, maybeAutoLab } from "./strategy-lab";
@@ -1844,6 +1845,7 @@ async function cycleTick(): Promise<void> {
     if (fl.src === "dqf" && (fl.minScore !== c.minScore || fl.minAuc !== c.minAuc || fl.minAcc !== c.minAcc)) {
       console.log(`[engine] effective DQF floors: Score ${c.minScore}→${fl.minScore} · AUC ${c.minAuc.toFixed(2)}→${fl.minAuc.toFixed(2)} · ACC ${c.minAcc}→${fl.minAcc}`);
     }
+    setOfficerMinScore(fl.src === "dqf" ? fl.minScore : c.minScore); // OFFICERGATE-ENGINE — keep the LLM officer gate in sync with the effective entry floor
 
     // 1) manage the open position against the live price
     // TACH FLASH: lenh methodId=flash do flashEngine tu quan ly (flashWatch 10s) —
@@ -2307,8 +2309,23 @@ async function cycleTick(): Promise<void> {
     const S = await stakeFromWallet(stakeUsed); // settleOpen -> S, B giu nguyen
     let created: Awaited<ReturnType<typeof db.autoTrade.create>>;
     try {
-      // dedupe-open: chi 1 lenh open moi symbol
-      if ((await db.autoTrade.count({ where: { status: "open", symbol: best.symbol, OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] } })) > 0) { throw new Error(`dedupe: ${best.symbol} dang co lenh open`); }
+      // dedupe-open: only one open position per symbol (flash excluded).
+      // MULTI-TF ADD — a real position carries no TF, TF is dry-run
+      // bookkeeping. When a fresh signal fires on a symbol that already has
+      // an open position and the side matches, route it into dcaRescue as a
+      // DCA tranche (same caps: dcaMax, RISK ENVELOPE, model floor) instead
+      // of dropping the signal. Opposite side keeps the old skip behavior.
+      // Knob: MULTI_TF_DCA=0 disables. MULTITF
+      if ((await db.autoTrade.count({ where: { status: "open", symbol: best.symbol, OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] } })) > 0) {
+        const existingTrade = await db.autoTrade.findFirst({ where: { status: "open", symbol: best.symbol, OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] } });
+        const candSide = best.bias === "SHORT" ? "SHORT" : "LONG";
+        if (pval("MULTI_TF_DCA", 1) > 0 && existingTrade && candSide === existingTrade.side && (await dcaRescue(serialize(existingTrade), price, "tf", best))) {
+          // the tentative open stake S was already taken — refund it (H2)
+          await settleToWallet(S, 0).catch((re) => console.error(`[engine] REFUND FAIL after multi-TF DCA add ${best.symbol} S=${S}: ${re instanceof Error ? re.message : re}`));
+          return;
+        }
+        throw new Error(`dedupe: ${best.symbol} already has an open position`);
+      }
       created = await db.autoTrade.create({
       data: {
         status: "open", // MARK IMMEDIATE: entry = mark luc enter, SL/TP suy exit tu entry this
@@ -2555,7 +2572,7 @@ async function tryFlip(open: AutoTradeRow, row: ScanRow, price: number): Promise
 // stake past the roof (averaging down at full size is martingale);
 // liquidation is never rescued.
 
-async function dcaRescue(open: AutoTradeRow, price: number, trigger: "near" | "cross"): Promise<boolean> {
+async function dcaRescue(open: AutoTradeRow, price: number, trigger: "near" | "cross" | "tf", preconfirmed?: ScanRow): Promise<boolean> {
   const { p, v } = eng();
   const c = p.cfg;
   if (c.dcaMax <= 0) return false;
@@ -2576,11 +2593,17 @@ async function dcaRescue(open: AutoTradeRow, price: number, trigger: "near" | "c
     );
     return false;
   }
-  // fail-safe: a FRESH scan must still confirm the original side decisively
-  const scan = v.scan;
-  if (!scan || Date.now() - scan.at > SCAN_TTL) return false;
-  const row = scan.rows.find((r) => r.symbol === open.symbol && r.interval === open.interval);
-  if (!row || row.bias !== open.side || Math.abs(row.prob - 0.5) < pval("NOISE_BAND", NOISE_BAND)) return false;
+  // fail-safe: the confirming row must be decisive. Normal rescue: the
+  // position's own TF row from the last scan (fresh + same side + outside
+  // the coin-flip band). Multi-TF signal add (preconfirmed): the candidate
+  // row already passed every cycleTick gate, so it is used as-is.
+  let row: ScanRow | undefined = preconfirmed;
+  if (!row) {
+    const scan = v.scan;
+    if (!scan || Date.now() - scan.at > SCAN_TTL) return false;
+    row = scan.rows.find((r) => r.symbol === open.symbol && r.interval === open.interval);
+    if (!row || row.bias !== open.side || Math.abs(row.prob - 0.5) < pval("NOISE_BAND", NOISE_BAND)) return false;
+  }
   // model-quality floor — NGUONG CHUNG (same bo ba voi broadcast gate): model below
   // floors then not bu them — let SL do its job
   if (row.auc < c.minAuc || row.acc < c.minAcc || row.score < c.minScore) {
@@ -2625,15 +2648,15 @@ async function dcaRescue(open: AutoTradeRow, price: number, trigger: "near" | "c
     Object.assign(warnedOf(open.id), { tp: false, sl: false }); // new levels → fresh warns
     if ((p as any).trailById) delete (p as any).trailById[open.id];
     persistEngine();
-    v.lastCycleStatus = `${open.symbol} ${open.interval} DCA #${count + 1}/${c.dcaMax} @ ${price}`;
+    v.lastCycleStatus = `${open.symbol} ${open.interval} DCA #${count + 1}/${c.dcaMax} @ ${price}${trigger === "tf" ? " (multi-TF signal add)" : ""}`;
     if (tgReady()) {
       void tgSendMessage(
-        msgDca(trade, price, open.entryPrice, { prob: row.prob, auc: row.auc, acc: row.acc }, count + 1, c.dcaMax, trigger),
+        msgDca(trade, price, open.entryPrice, { prob: row.prob, auc: row.auc, acc: row.acc }, count + 1, c.dcaMax, trigger === "tf" ? "cross" : trigger),
         "HTML",
       );
     }
     console.log(
-      `[engine] DCA ${open.symbol} ${open.interval} #${count + 1}/${c.dcaMax} @ ${price} — avg ${avgEntry}, stake ${newStakePct}%`,
+      `[engine] DCA ${open.symbol} ${open.interval} #${count + 1}/${c.dcaMax} @ ${price}${trigger === "tf" ? " (multi-TF)" : ""} — avg ${avgEntry}, stake ${newStakePct}%`,
     );
     return true;
   } catch (e) {
