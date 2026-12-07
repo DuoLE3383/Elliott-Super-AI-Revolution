@@ -5,7 +5,7 @@
 // chmod 600 in $DATA_DIR). Test ket noi = GET /fapi/v2/account signed —
 // only DOC, not dat trade. Secret not bao gio is tra ve/hien thi lai.
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { KeyRound, Loader2, PlugZap, ShieldCheck, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -24,6 +24,10 @@ export function BinanceApiCard({ lang }: { lang: Lang }) {
   const [apiKey, setApiKey] = useState("");
   const [apiSecret, setApiSecret] = useState("");
   const [busy, setBusy] = useState<"" | "save" | "test" | "clear">("");
+  // CLEAR-CONFIRM — deleting the saved key is irreversible (the key file is
+  // overwritten in place, no backup); require a second click within 5s.
+  const [confirmClear, setConfirmClear] = useState(false);
+  const clearTimer = useRef<number | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const load = useCallback(async () => {
@@ -137,12 +141,26 @@ export function BinanceApiCard({ lang }: { lang: Lang }) {
         <Button
           size="sm"
           variant="outline"
-          className="h-8 gap-1.5 border-rose-900 px-3 text-xs text-rose-300 hover:bg-rose-950"
+          className={`h-8 gap-1.5 border px-3 text-xs ${
+            confirmClear
+              ? "animate-pulse border-amber-500 bg-amber-950/50 text-amber-300"
+              : "border-rose-900 text-rose-300 hover:bg-rose-950"
+          }`}
           disabled={busy !== "" || !status?.configured}
-          onClick={() => void post("clear", t(lang, "bapi.cleared"))}
+          onClick={() => {
+            if (!confirmClear) {
+              setConfirmClear(true);
+              if (clearTimer.current) window.clearTimeout(clearTimer.current);
+              clearTimer.current = window.setTimeout(() => setConfirmClear(false), 5000);
+              return;
+            }
+            if (clearTimer.current) window.clearTimeout(clearTimer.current);
+            setConfirmClear(false);
+            void post("clear", t(lang, "bapi.cleared"));
+          }}
         >
           <Trash2 className="h-3.5 w-3.5" />
-          {t(lang, "bapi.clear")}
+          {confirmClear ? "SURE? CLICK AGAIN" : t(lang, "bapi.clear")}
         </Button>
       </div>
 

@@ -1682,7 +1682,9 @@ export function loadAutoConfig(): AutoConfig {
         typeof p.llmTimeoutSec === "number" && p.llmTimeoutSec >= 10 && p.llmTimeoutSec <= 600
           ? Math.round(p.llmTimeoutSec)
           : AUTO_DEFAULTS.llmTimeoutSec,
-      llmFailClosed: true,
+      // FAILCLOSED-TOGGLE — honor the saved panel toggle instead of forcing
+      // fail-closed; the default stays true when the field was never set.
+      llmFailClosed: p.llmFailClosed !== false,
       whaleFilter: p.whaleFilter !== false,
       broadcast: p.broadcast !== false,
       autoFlip: p.autoFlip !== false,

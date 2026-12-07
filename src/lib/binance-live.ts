@@ -18,6 +18,7 @@ import { db } from "./db";
 import { effectiveKeys } from "./binance-keys";
 import { fetchKlinesDirect } from "./klines-direct";
 import { fmtPrice } from "./i18n";
+import { binanceNow } from "./binance-time";
 
 const TRADE_HOST = (): string => {
   const raw = (process.env.BINANCE_TRADE_HOST ?? "").trim().replace(/\/+$/, "");
@@ -41,7 +42,8 @@ const EXCH_TTL = 12 * 60 * 60_000;
 async function signed(method: "GET" | "POST", endpoint: string, params: Record<string, string> = {}, timeoutMs = 12_000): Promise<{ ok: boolean; status: number; body: unknown }> {
   const eff = effectiveKeys();
   if (!eff) throw new Error("no-key");
-  const usp = new URLSearchParams({ ...params, timestamp: String(Date.now()), recvWindow: "10000" });
+  // TIME-OFFSET — server-corrected timestamp (WSL2 clock drift → Binance -1021)
+  const usp = new URLSearchParams({ ...params, timestamp: String(await binanceNow()), recvWindow: "10000" });
   const { createHmac } = await import("crypto");
   usp.set("signature", createHmac("sha256", eff.secret).update(usp.toString()).digest("hex"));
   const ctl = new AbortController();

@@ -15,6 +15,7 @@ import { createHmac, timingSafeEqual } from "crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from "fs";
 import path from "path";
 import { DATA_DIR, dataFile } from "./data-dir";
+import { binanceNow } from "./binance-time";
 
 export interface BinanceKeyStore {
   apiKey: string;
@@ -125,7 +126,9 @@ function binanceHost(): string {
 async function signedRequest(method: "GET" | "POST", endpoint: string, extraParams: Record<string, string> = {}, timeoutMs = 12_000): Promise<{ ok: boolean; status: number; body: unknown }> {
   const eff = effectiveKeys();
   if (!eff) throw new Error("Binance API key is not configured.");
-  const ts = Date.now();
+  // TIME-OFFSET — server-corrected timestamp: WSL2 clocks run ahead after
+  // Windows sleep/resume and Binance rejects signed calls with -1021.
+  const ts = await binanceNow();
   const params = new URLSearchParams({ ...extraParams, timestamp: String(ts), recvWindow: "10000" });
   const sig = createHmac("sha256", eff.secret).update(params.toString()).digest("hex");
   params.set("signature", sig);
