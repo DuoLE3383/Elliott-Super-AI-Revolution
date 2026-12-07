@@ -32,6 +32,7 @@ import { engineSnapshot, dynLeverage } from "./engine";
 import { levNormScale, levAdjSlTp } from "./autotrade";
 import { dynLevelsAtEntry } from "./indicators";
 import { fetchKlinesDirect } from "./klines-direct";
+import { dataFile } from "./data-dir";
 
 const STATE_FILE = process.env.FLASH_STATE_FILE || path.join(os.homedir(), ".elliott-flash-state.json");
 const SYMBOLS = (process.env.FLASH_SYMBOLS || "").split(",").map((s) => s.trim()).filter(Boolean);
@@ -149,6 +150,88 @@ async function equity(): Promise<number> {
   return w > 0 ? w : 100000;
 }
 
+// ─── ENTRY-WAIT queue — candidates wait for their proposed price ─────────────
+// A candidate no longer opens at market: it enters a persisted wait queue at
+// its proposed price (ScanRow.scanPrice) and opens only when lastPrice touches
+// that level (LONG: price <= proposal, SHORT: price >= proposal). Entries not
+// touched within FLASH_ENTRY_WAIT_MIN (default 15m) are dropped; the queue is
+// capped at FLASH_WAIT_MAX (default 10) and survives restarts via dataFile.
+type PendingEntry = { row: ScanRow; price: number; at: number };
+const PENDING_FILE = process.env.FLASH_PENDING_FILE || dataFile("flash-pending.json");
+const WAIT_MS = Number(process.env.FLASH_ENTRY_WAIT_MIN || 15) * 60_000;
+const PENDING_MAX = Number(process.env.FLASH_WAIT_MAX || 10);
+function loadPending(): PendingEntry[] {
+  try {
+    const raw = JSON.parse(fs.readFileSync(PENDING_FILE, "utf8")) as unknown;
+    if (!Array.isArray(raw)) return [];
+    return (raw as PendingEntry[]).filter((p) => p && p.row && typeof p.row.symbol === "string" && p.price > 0);
+  } catch { return []; }
+}
+function savePending(list: PendingEntry[]): void {
+  try {
+    fs.mkdirSync(path.dirname(PENDING_FILE), { recursive: true });
+    fs.writeFileSync(PENDING_FILE, JSON.stringify(list));
+  } catch { /* read-only FS — queue stays in-memory for this boot */ }
+}
+
+// ─── open one flash trade at the fill price ───────────────────────────────
+// Returns the created row, or null when cooldown / noise-block / hardGate
+// rejects (the pending entry is dropped, not retried).
+async function openFlash(cand: ScanRow, price: number, cool: Map<string, number>) {
+  const lastLoss = cool.get(cand.symbol + "|" + cand.interval);
+  if (lastLoss && Date.now() - lastLoss < COOLDOWN_MIN * 60_000) return null;
+  let slPct = Math.max(0.3, Number(cand.slPct) || 1);
+  let tpPct = Math.max(slPct * 1.2, Number(cand.tpPct) || slPct * 2);
+  let lev = clampLev(10);
+  try {
+    const c: any = engineSnapshot().cfg;
+    const coef = cand.atrCoef > 0 ? cand.atrCoef : Number(c.atrCoef) || 0;
+    let live: { slPct: number; tpPct: number; atrPct: number } | null = null;
+    if (c.tpMode === "dyn") {
+      try {
+        live = dynLevelsAtEntry(await fetchKlinesDirect(cand.symbol, cand.interval), coef, pval("RR_TP_RATIO", RR_TP_RATIO)) as any;
+      } catch { live = null; }
+    }
+    slPct = c.tpMode === "manual" ? Number(c.slPct) : c.tpMode === "dyn" && live ? live.slPct : Number(cand.slPct);
+    tpPct = c.tpMode === "manual" ? Number(c.tpPct) : c.tpMode === "dyn" && live ? live.tpPct : Number(cand.tpPct);
+    lev = clampLev(dynLeverage(cand.score, Number(c.minScore) || 0, live?.atrPct ?? slPct));
+    const levScale = c.tpMode === "manual" ? 1 : levNormScale(lev);
+    const adj = levAdjSlTp(slPct, tpPct, levScale, lev);
+    let finalSl = adj.slPct;
+    let finalTp = adj.tpPct;
+    if (cand.interval === "5m") {
+      const atrNow5 = live?.atrPct ?? slPct;
+      const slFloor = Math.max(atrNow5 * 2.5, Math.max(0.6, 4 / lev));
+      if (finalSl < slFloor) { const k = slFloor / finalSl; finalSl = slFloor; finalTp = finalTp * k; }
+    }
+    const atrNow = live?.atrPct ?? slPct;
+    if (finalSl < atrNow * 0.8) {
+      console.log("[flash] noise_block " + cand.symbol + " " + cand.interval + " — SL " + finalSl.toFixed(2) + "% < 0.8x ATR " + atrNow.toFixed(2) + "% -> skip");
+      return null;
+    }
+    slPct = finalSl;
+    tpPct = finalTp;
+  } catch { /* fail-open ve row levels + lev 10 */ }
+  // FLASH AUTODEV - ap he so tune: sl chi rong, tp hai chieu, lev chi giam.
+  const tune = readTune();
+  slPct = Math.max(0.3, slPct * tune.sl);
+  tpPct = Math.max(slPct * 1.2, tpPct * tune.tp);
+  lev = clampLev(lev * tune.lev);
+  const stake = clampStake(STAKE_PCT);
+  const why = hardGate(slPct, tpPct, lev);
+  if (why) { console.log("[flash] gate " + cand.symbol + " " + cand.interval + " " + cand.bias + ": " + why); return null; }
+  const eq = await equity();
+  const created = await db.autoTrade.create({ data: {
+    id: "flash-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8),
+    symbol: cand.symbol, interval: cand.interval, side: cand.bias,
+    entryPrice: price, slPct, tpPct,
+    leverage: lev, stakePct: stake, stakeAmt: (eq * stake) / 100,
+    capitalBefore: eq, methodId: METHOD, status: "open",
+  } as any });
+  console.log("[flash] OPEN(xgb " + probToward(cand).toFixed(3) + ") " + cand.bias + " " + cand.symbol + " " + cand.interval + " @ " + price + " SL " + slPct + "% TP " + tpPct + "% x" + lev + " stake " + stake + "%");
+  return created;
+}
+
 let scanning = false;
 let lastEmptyLog = 0;
 async function flashScan(): Promise<void> {
@@ -157,7 +240,6 @@ async function flashScan(): Promise<void> {
   try {
     await flashTune();
     const open = await db.autoTrade.findMany({ where: { methodId: METHOD, status: "open" } });
-    if (open.length >= MAX_OPEN) return;
     const closed = await db.autoTrade.findMany({ where: { methodId: METHOD, status: "closed" } });
     // KILL-SWITCH DA XOA (yeu cau) - flash khong tu OFF theo expectancy nua.
     const cool = new Map<string, number>();
@@ -166,6 +248,32 @@ async function flashScan(): Promise<void> {
     }
     const st = loadScanState();
     const rows = st.scan && Date.now() - st.scan.at <= SCAN_TTL_MS ? st.scan.rows : [];
+
+    // ENTRY-WAIT — process the wait queue first: a touch of the proposed price
+    // opens (one fill per scan tick, oldest first); expired entries drop.
+    const queue = loadPending();
+    const still: PendingEntry[] = [];
+    const filled: PendingEntry[] = [];
+    for (const p of queue) {
+      if (Date.now() - p.at > WAIT_MS) {
+        console.log("[flash] wait timeout " + p.row.symbol + " " + p.row.interval + " — proposed " + p.price + " untouched " + Math.round(WAIT_MS / 60000) + "m — dropped");
+        continue;
+      }
+      still.push(p);
+    }
+    for (const p of still) {
+      if (open.length >= MAX_OPEN || filled.length > 0) break;
+      if (open.some((t) => t.symbol === p.row.symbol && t.interval === p.row.interval)) { filled.push(p); continue; }
+      const price = await lastPrice(p.row.symbol).catch(() => 0);
+      if (!(price > 0)) continue;
+      const touched = p.row.bias === "SHORT" ? price >= p.price : price <= p.price;
+      if (!touched) continue;
+      const made = await openFlash(p.row, price, cool);
+      filled.push(p);
+      if (made) open.push(made as any);
+    }
+    savePending(still.filter((p) => !filled.includes(p)));
+
     const cands = rows
       .filter((r) => SYMBOLS.length === 0 || SYMBOLS.includes(r.symbol))
       .filter((r) => TFS.length === 0 || TFS.includes(r.interval))
@@ -181,64 +289,17 @@ async function flashScan(): Promise<void> {
       return;
     }
     for (const cand of cands) {
-      if (open.length >= MAX_OPEN) return;
+      if (still.length >= PENDING_MAX) break;
       if (open.some((t) => t.symbol === cand.symbol && t.interval === cand.interval)) continue;
+      if (still.some((p) => p.row.symbol === cand.symbol && p.row.interval === cand.interval)) continue;
       const lastLoss = cool.get(cand.symbol + "|" + cand.interval);
       if (lastLoss && Date.now() - lastLoss < COOLDOWN_MIN * 60_000) continue;
-      const price = await lastPrice(cand.symbol).catch(() => 0);
-      if (!(price > 0)) continue;
-      // LEV + SL/TP THEO BOOK B — mirror pipeline entry engine chinh (2.2-2.3)
-      let slPct = Math.max(0.3, Number(cand.slPct) || 1);
-      let tpPct = Math.max(slPct * 1.2, Number(cand.tpPct) || slPct * 2);
-      let lev = clampLev(10);
-      try {
-        const c: any = engineSnapshot().cfg;
-        const coef = cand.atrCoef > 0 ? cand.atrCoef : Number(c.atrCoef) || 0;
-        let live: { slPct: number; tpPct: number; atrPct: number } | null = null;
-        if (c.tpMode === "dyn") {
-          try {
-            live = dynLevelsAtEntry(await fetchKlinesDirect(cand.symbol, cand.interval), coef, pval("RR_TP_RATIO", RR_TP_RATIO)) as any;
-          } catch { live = null; }
-        }
-        slPct = c.tpMode === "manual" ? Number(c.slPct) : c.tpMode === "dyn" && live ? live.slPct : Number(cand.slPct);
-        tpPct = c.tpMode === "manual" ? Number(c.tpPct) : c.tpMode === "dyn" && live ? live.tpPct : Number(cand.tpPct);
-        lev = clampLev(dynLeverage(cand.score, Number(c.minScore) || 0, live?.atrPct ?? slPct));
-        const levScale = c.tpMode === "manual" ? 1 : levNormScale(lev);
-        const adj = levAdjSlTp(slPct, tpPct, levScale, lev);
-        let finalSl = adj.slPct;
-        let finalTp = adj.tpPct;
-        if (cand.interval === "5m") {
-          const atrNow5 = live?.atrPct ?? slPct;
-          const slFloor = Math.max(atrNow5 * 2.5, Math.max(0.6, 4 / lev));
-          if (finalSl < slFloor) { const k = slFloor / finalSl; finalSl = slFloor; finalTp = finalTp * k; }
-        }
-        const atrNow = live?.atrPct ?? slPct;
-        if (finalSl < atrNow * 0.8) {
-          console.log("[flash] noise_block " + cand.symbol + " " + cand.interval + " — SL " + finalSl.toFixed(2) + "% < 0.8x ATR " + atrNow.toFixed(2) + "% -> skip");
-          continue;
-        }
-        slPct = finalSl;
-        tpPct = finalTp;
-      } catch { /* fail-open ve row levels + lev 10 */ }
-      // FLASH AUTODEV - ap he so tune: sl chi rong, tp hai chieu, lev chi giam.
-      const tune = readTune();
-      slPct = Math.max(0.3, slPct * tune.sl);
-      tpPct = Math.max(slPct * 1.2, tpPct * tune.tp);
-      lev = clampLev(lev * tune.lev);
-      const stake = clampStake(STAKE_PCT);
-      const why = hardGate(slPct, tpPct, lev);
-      if (why) { console.log("[flash] gate " + cand.symbol + " " + cand.interval + " " + cand.bias + ": " + why); continue; }
-      const eq = await equity();
-      const created = await db.autoTrade.create({ data: {
-        id: "flash-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8),
-        symbol: cand.symbol, interval: cand.interval, side: cand.bias,
-        entryPrice: price, slPct, tpPct,
-        leverage: lev, stakePct: stake, stakeAmt: (eq * stake) / 100,
-        capitalBefore: eq, methodId: METHOD, status: "open",
-      } as any });
-      open.push(created as any);
-      console.log("[flash] OPEN(xgb " + probToward(cand).toFixed(3) + ") " + cand.bias + " " + cand.symbol + " " + cand.interval + " @ " + price + " SL " + slPct + "% TP " + tpPct + "% x" + lev + " stake " + stake + "%");
+      const proposed = Number(cand.scanPrice) > 0 ? Number(cand.scanPrice) : await lastPrice(cand.symbol).catch(() => 0);
+      if (!(proposed > 0)) continue;
+      still.push({ row: cand, price: proposed, at: Date.now() });
+      console.log("[flash] WAIT " + cand.bias + " " + cand.symbol + " " + cand.interval + " @ " + proposed + " (queue " + still.length + "/" + PENDING_MAX + ")");
     }
+    savePending(still);
   } catch (e) {
     console.error("[flash] scan error: " + (e instanceof Error ? e.message : e));
   } finally { scanning = false; }
