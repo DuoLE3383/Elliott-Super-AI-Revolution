@@ -1,0 +1,112 @@
+diff --git a/src/components/auto/topbar.tsx b/src/components/auto/topbar.tsx
+index 4138a6b..cc220de 100644
+--- a/src/components/auto/topbar.tsx
++++ b/src/components/auto/topbar.tsx
+@@ -149,38 +149,6 @@ export function AutoTopbar({ liveOn, dryOn, breadth, notifCount = 0, onStartAll,
+           <p className="text-[10px] leading-tight text-zinc-500">Four strategies — one engine</p>
+         </div>
+ 
+-        {/* BINANCE-ICON-ONLY — compact desk-style icon button; connection state
+-            shows as a small dot, details live in the tooltip */}
+-        <button
+-          type="button"
+-          onClick={onToggleApiCard}
+-          aria-expanded={apiCardOpen}
+-          aria-label="Binance API"
+-          title={
+-            connected
+-              ? `Binance API connected (${binance?.apiKeyMasked ?? "env"})`
+-              : "Binance API — not configured (click to set up)"
+-          }
+-          className={`relative flex h-9 w-9 items-center justify-center rounded-xl border transition-colors ${
+-            connected
+-              ? "border-emerald-800/60 bg-emerald-950/30 hover:bg-emerald-950/50"
+-              : "border-zinc-700/60 bg-zinc-900/60 hover:bg-zinc-800/60"
+-          }`}
+-        >
+-          <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden>
+-            <path d="M12 2 L18.5 8.5 L15.5 11.5 L12 8 L8.5 11.5 L5.5 8.5 Z" fill="#f0b90b" />
+-            <path d="M7.5 12.5 L10.5 15.5 L7.5 18.5 L4.5 15.5 Z" fill="#f0b90b" />
+-            <path d="M16.5 12.5 L19.5 15.5 L16.5 18.5 L13.5 15.5 Z" fill="#f0b90b" />
+-            <path d="M9.8 16.5 L12 14.3 L14.2 16.5 L12 18.7 Z" fill="#f0b90b" />
+-          </svg>
+-          <span
+-            className={`absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full border border-black/60 ${
+-              connected ? "bg-emerald-400" : "bg-zinc-600"
+-            }`}
+-            aria-hidden
+-          />
+-        </button>
+-
+         {/* VENUE-ROUTE — pill EXCHANGES dung chung voi /desk: save/test key MEXC/OKX/BYBIT */}
+         <ExchangeConnect />
+ 
+diff --git a/src/components/exchange-connect.tsx b/src/components/exchange-connect.tsx
+index 39eae97..7737d3e 100644
+--- a/src/components/exchange-connect.tsx
++++ b/src/components/exchange-connect.tsx
+@@ -82,8 +82,8 @@ export function ExchangeConnect() {
+       </button>
+ 
+       {open && (
+-        <div className="absolute right-0 top-full z-50 mt-1.5 w-[400px] max-w-[92vw] rounded-xl border border-white/10 bg-[#0a0f1a]/95 p-3 font-mono text-xs text-zinc-200 shadow-2xl backdrop-blur">
+-          <div className="mb-2.5 flex items-center gap-1">
++        <div className="absolute right-0 top-full z-50 mt-1.5 max-h-[68vh] w-[330px] max-w-[92vw] overflow-y-auto desk-scroll rounded-xl border border-white/10 bg-[#0a0f1a]/95 p-2.5 font-mono text-xs text-zinc-200 shadow-2xl backdrop-blur">
++          <div className="mb-2 flex items-center gap-1">
+             {TABS.map((x) => (
+               <button key={x} type="button" onClick={() => { setTab(x); setMsg(null); }}
+                 className={`rounded-sm px-2 py-0.5 text-[10px] font-bold tracking-widest ${tab === x ? "border border-emerald-400/40 bg-emerald-400/10 text-emerald-300" : "border border-white/10 text-zinc-400 hover:text-zinc-200"}`}>
+@@ -96,7 +96,7 @@ export function ExchangeConnect() {
+           {tab === "binance" ? (
+             <BinanceApiCard lang="en" />
+           ) : (
+-            <div className="space-y-2">
++            <div className="space-y-1.5">
+               <p className="flex items-center gap-1.5 text-[10px]">
+                 {st?.configured ? (
+                   <>
+diff --git a/src/components/binance-api-card.tsx b/src/components/binance-api-card.tsx
+index f5d92a8..1ecc4cb 100644
+--- a/src/components/binance-api-card.tsx
++++ b/src/components/binance-api-card.tsx
+@@ -90,22 +90,22 @@ export function BinanceApiCard({ lang }: { lang: Lang }) {
+     );
+ 
+   return (
+-    <section className="rounded-xl border border-zinc-800/80 bg-[#020617]/70 p-4">
++    <section className="rounded-xl border border-zinc-800/80 bg-[#020617]/70 p-3">
+       <div className="flex flex-wrap items-center gap-2">
+         <KeyRound className="h-4 w-4 shrink-0 text-amber-400" />
+         <h2 className="text-sm font-semibold text-zinc-100">{t(lang, "bapi.title")}</h2>
+         {badge}
+       </div>
+-      <p className="mt-1.5 text-xs leading-relaxed text-zinc-500">{t(lang, "bapi.sub")}</p>
++      <p className="mt-1 text-xs leading-relaxed text-zinc-500">{t(lang, "bapi.sub")}</p>
+ 
+-      <div className="mt-3 grid gap-2 sm:grid-cols-2">
++      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+         <Input
+           value={apiKey}
+           onChange={(e) => setApiKey(e.target.value)}
+           placeholder={t(lang, "bapi.key")}
+           autoComplete="off"
+           spellCheck={false}
+-          className="h-9 border-zinc-800 bg-zinc-950/70 font-mono text-xs text-zinc-200"
++          className="h-8 border-zinc-800 bg-zinc-950/70 font-mono text-xs text-zinc-200"
+         />
+         <Input
+           value={apiSecret}
+@@ -114,11 +114,11 @@ export function BinanceApiCard({ lang }: { lang: Lang }) {
+           type="password"
+           autoComplete="new-password"
+           spellCheck={false}
+-          className="h-9 border-zinc-800 bg-zinc-950/70 font-mono text-xs text-zinc-200"
++          className="h-8 border-zinc-800 bg-zinc-950/70 font-mono text-xs text-zinc-200"
+         />
+       </div>
+ 
+-      <div className="mt-3 flex flex-wrap items-center gap-2">
++      <div className="mt-2 flex flex-wrap items-center gap-2">
+         <Button
+           size="sm"
+           className="h-8 gap-1.5 bg-amber-600 px-3 text-xs text-white hover:bg-amber-500"

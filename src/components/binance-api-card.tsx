@@ -90,22 +90,22 @@ export function BinanceApiCard({ lang }: { lang: Lang }) {
     );
 
   return (
-    <section className="rounded-xl border border-zinc-800/80 bg-[#020617]/70 p-4">
+    <section className="rounded-xl border border-zinc-800/80 bg-[#020617]/70 p-3">
       <div className="flex flex-wrap items-center gap-2">
         <KeyRound className="h-4 w-4 shrink-0 text-amber-400" />
         <h2 className="text-sm font-semibold text-zinc-100">{t(lang, "bapi.title")}</h2>
         {badge}
       </div>
-      <p className="mt-1.5 text-xs leading-relaxed text-zinc-500">{t(lang, "bapi.sub")}</p>
+      <p className="mt-1 text-xs leading-relaxed text-zinc-500">{t(lang, "bapi.sub")}</p>
 
-      <div className="mt-3 grid gap-2 sm:grid-cols-2">
+      <div className="mt-2 grid gap-2 sm:grid-cols-2">
         <Input
           value={apiKey}
           onChange={(e) => setApiKey(e.target.value)}
           placeholder={t(lang, "bapi.key")}
           autoComplete="off"
           spellCheck={false}
-          className="h-9 border-zinc-800 bg-zinc-950/70 font-mono text-xs text-zinc-200"
+          className="h-8 border-zinc-800 bg-zinc-950/70 font-mono text-xs text-zinc-200"
         />
         <Input
           value={apiSecret}
@@ -114,11 +114,11 @@ export function BinanceApiCard({ lang }: { lang: Lang }) {
           type="password"
           autoComplete="new-password"
           spellCheck={false}
-          className="h-9 border-zinc-800 bg-zinc-950/70 font-mono text-xs text-zinc-200"
+          className="h-8 border-zinc-800 bg-zinc-950/70 font-mono text-xs text-zinc-200"
         />
       </div>
 
-      <div className="mt-3 flex flex-wrap items-center gap-2">
+      <div className="mt-2 flex flex-wrap items-center gap-2">
         <Button
           size="sm"
           className="h-8 gap-1.5 bg-amber-600 px-3 text-xs text-white hover:bg-amber-500"

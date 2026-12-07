@@ -149,38 +149,6 @@ export function AutoTopbar({ liveOn, dryOn, breadth, notifCount = 0, onStartAll,
           <p className="text-[10px] leading-tight text-zinc-500">Four strategies — one engine</p>
         </div>
 
-        {/* BINANCE-ICON-ONLY — compact desk-style icon button; connection state
-            shows as a small dot, details live in the tooltip */}
-        <button
-          type="button"
-          onClick={onToggleApiCard}
-          aria-expanded={apiCardOpen}
-          aria-label="Binance API"
-          title={
-            connected
-              ? `Binance API connected (${binance?.apiKeyMasked ?? "env"})`
-              : "Binance API — not configured (click to set up)"
-          }
-          className={`relative flex h-9 w-9 items-center justify-center rounded-xl border transition-colors ${
-            connected
-              ? "border-emerald-800/60 bg-emerald-950/30 hover:bg-emerald-950/50"
-              : "border-zinc-700/60 bg-zinc-900/60 hover:bg-zinc-800/60"
-          }`}
-        >
-          <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden>
-            <path d="M12 2 L18.5 8.5 L15.5 11.5 L12 8 L8.5 11.5 L5.5 8.5 Z" fill="#f0b90b" />
-            <path d="M7.5 12.5 L10.5 15.5 L7.5 18.5 L4.5 15.5 Z" fill="#f0b90b" />
-            <path d="M16.5 12.5 L19.5 15.5 L16.5 18.5 L13.5 15.5 Z" fill="#f0b90b" />
-            <path d="M9.8 16.5 L12 14.3 L14.2 16.5 L12 18.7 Z" fill="#f0b90b" />
-          </svg>
-          <span
-            className={`absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full border border-black/60 ${
-              connected ? "bg-emerald-400" : "bg-zinc-600"
-            }`}
-            aria-hidden
-          />
-        </button>
-
         {/* VENUE-ROUTE — pill EXCHANGES dung chung voi /desk: save/test key MEXC/OKX/BYBIT */}
         <ExchangeConnect />
 

@@ -82,8 +82,8 @@ export function ExchangeConnect() {
       </button>
 
       {open && (
-        <div className="absolute right-0 top-full z-50 mt-1.5 w-[400px] max-w-[92vw] rounded-xl border border-white/10 bg-[#0a0f1a]/95 p-3 font-mono text-xs text-zinc-200 shadow-2xl backdrop-blur">
-          <div className="mb-2.5 flex items-center gap-1">
+        <div className="absolute right-0 top-full z-50 mt-1.5 max-h-[68vh] w-[330px] max-w-[92vw] overflow-y-auto desk-scroll rounded-xl border border-white/10 bg-[#0a0f1a]/95 p-2.5 font-mono text-xs text-zinc-200 shadow-2xl backdrop-blur">
+          <div className="mb-2 flex items-center gap-1">
             {TABS.map((x) => (
               <button key={x} type="button" onClick={() => { setTab(x); setMsg(null); }}
                 className={`rounded-sm px-2 py-0.5 text-[10px] font-bold tracking-widest ${tab === x ? "border border-emerald-400/40 bg-emerald-400/10 text-emerald-300" : "border border-white/10 text-zinc-400 hover:text-zinc-200"}`}>
@@ -96,7 +96,7 @@ export function ExchangeConnect() {
           {tab === "binance" ? (
             <BinanceApiCard lang="en" />
           ) : (
-            <div className="space-y-2">
+            <div className="space-y-1.5">
               <p className="flex items-center gap-1.5 text-[10px]">
                 {st?.configured ? (
                   <>
