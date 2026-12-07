@@ -38,7 +38,7 @@ function Tile({
         {icon}
         <span className="whitespace-normal leading-snug">{label}</span>
       </p>
-      <p className={`mt-1 whitespace-normal leading-snug text-lg font-bold leading-tight ${valueClass ?? "text-zinc-100"}`}>{value}</p>
+      <p className={`mt-1 whitespace-normal leading-snug text-[13px] font-bold leading-tight ${valueClass ?? "text-zinc-100"}`}>{value}</p>
       <p className={`mt-0.5 whitespace-normal leading-snug text-[11px] ${subClass ?? "text-zinc-500"}`}>{sub ?? "—"}</p>
     </div>
   );
@@ -110,7 +110,7 @@ export function DeepAnalysis({
     <Card className="border-zinc-800 bg-zinc-900/60">
       <CardHeader className="pb-2">
         <div className="flex flex-wrap items-baseline justify-between gap-1">
-          <CardTitle className="text-base font-semibold text-zinc-100">{t(lang, "analysis.title")}</CardTitle>
+          <CardTitle className="text-[12px] font-semibold text-zinc-100">{t(lang, "analysis.title")}</CardTitle>
           <span className="text-[11px] text-zinc-600">{t(lang, "analysis.note")}</span>
         </div>
       </CardHeader>

@@ -64,7 +64,7 @@ function StatTile({ icon, label, value, valueClass }: { icon: React.ReactNode; l
         {icon}
         {label}
       </p>
-      <p className={`mt-0.5 whitespace-normal leading-snug font-mono text-sm font-bold ${valueClass ?? "text-zinc-100"}`}>{value}</p>
+      <p className={`mt-0.5 whitespace-normal leading-snug font-mono text-[10.5px] font-bold ${valueClass ?? "text-zinc-100"}`}>{value}</p>
     </div>
   );
 }
@@ -142,7 +142,7 @@ export function SuggestionHistory({ lang, symbol, interval, refreshKey, forceAll
       <CardHeader className="pb-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0">
-            <CardTitle className="flex items-center gap-1.5 text-base font-semibold text-zinc-100">
+            <CardTitle className="flex items-center gap-1.5 text-[12px] font-semibold text-zinc-100">
               <History className="h-4 w-4 text-teal-400" />
               {t(lang, "sg.title")}
               {rows && (
@@ -311,7 +311,7 @@ export function SuggestionHistory({ lang, symbol, interval, refreshKey, forceAll
               {filtered.map((s) => (
                 <div key={s.id} className="rounded-lg border border-zinc-800 bg-zinc-900 p-3">
                   <div className="flex items-center justify-between gap-2">
-                    <span className={`font-mono text-sm font-bold ${biasClass(s.bias)}`}>
+                    <span className={`font-mono text-[10.5px] font-bold ${biasClass(s.bias)}`}>
                       {s.bias}
                       {effScope === "all" && (
                         <span className="ml-1.5 text-[11px] font-normal text-zinc-400">

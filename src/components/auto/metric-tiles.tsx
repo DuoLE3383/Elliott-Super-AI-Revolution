@@ -58,7 +58,7 @@ function Tile({ label, value, sub, cls }: { label: string; value: string; sub: s
   return (
     <div className="rounded-xl border border-white/10 bg-[#0f141c] px-4 py-3">
       <p className="text-[10px] uppercase tracking-wide text-zinc-500">{label}</p>
-      <p className={`mt-1 font-mono text-xl font-bold ${cls}`}>{value}</p>
+      <p className={`mt-1 font-mono text-[15px] font-bold ${cls}`}>{value}</p>
       <p className="mt-0.5 text-[10px] text-zinc-500">{sub}</p>
     </div>
   );

@@ -73,7 +73,7 @@ export function OpenPositionsModal({
         <div className="sticky top-0 z-10 flex items-center justify-between border-b border-[#222228] bg-[#121216] px-4 py-3">
           <div className="flex items-center gap-2">
             <span className="h-2 w-2 rounded-full bg-emerald-400" />
-            <h3 className="text-sm font-semibold tracking-tight">Open Positions ({positions.length})</h3>
+            <h3 className="text-[10.5px] font-semibold tracking-tight">Open Positions ({positions.length})</h3>
           </div>
         </div>
         <div className="auto-scroll min-h-0 flex-1 overflow-y-auto divide-y divide-[#202026] p-3 space-y-3">
@@ -111,7 +111,7 @@ export function OpenPositionsModal({
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       {pos.group && <span className={`rounded border px-1.5 py-0.5 text-[10px] font-bold tracking-wide ${pos.group === "FLASH" ? "border-amber-400/40 bg-amber-400/15 text-amber-300" : "border-sky-400/30 bg-sky-400/10 text-sky-300"}`}>{pos.group}</span>}
-                      <span className="font-mono text-sm font-bold text-white">{pos.symbol}</span>
+                      <span className="font-mono text-[10.5px] font-bold text-white">{pos.symbol}</span>
                       <span className={`rounded px-1.5 py-0.5 text-xs font-bold uppercase ${isLong ? "bg-emerald-400/15 text-emerald-400" : "bg-rose-400/15 text-rose-400"}`}>{pos.side}</span>
                       {pos.timeframe && <span className="text-xs text-[#8b8b94]">{pos.timeframe}</span>}
                       <span className="text-xs text-[#71717a]">· {(pos.ageH ?? 0).toFixed(2)}h</span>
@@ -169,7 +169,7 @@ export function OpenPositionsModal({
         <div className="flex items-center justify-between border-b border-[#222228] px-4 py-3">
           <div className="flex items-center gap-2">
             <span className="h-2 w-2 rounded-full bg-emerald-400" />
-            <h3 className="text-sm font-semibold tracking-tight">
+            <h3 className="text-[10.5px] font-semibold tracking-tight">
               Open Positions ({positions.length})
             </h3>
           </div>
@@ -218,7 +218,7 @@ export function OpenPositionsModal({
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       {pos.group && <span className={`rounded border px-1.5 py-0.5 text-[10px] font-bold tracking-wide ${pos.group === "FLASH" ? "border-amber-400/40 bg-amber-400/15 text-amber-300" : "border-sky-400/30 bg-sky-400/10 text-sky-300"}`}>{pos.group}</span>}
-                      <span className="font-mono text-sm font-bold text-white">
+                      <span className="font-mono text-[10.5px] font-bold text-white">
                         {pos.symbol}
                       </span>
                       <span

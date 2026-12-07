@@ -91,7 +91,7 @@ function TableChart({ chart }: { chart: Extract<StatChart, { kind: "table" }> })
   };
   return (
     <div className="overflow-x-auto">
-      <p className="mb-1.5 font-mono text-sm font-bold text-zinc-200">{title} - Trade history, PNL % and PNL $ {isDay ? "(click a day to see its hours)" : ""}</p>
+      <p className="mb-1.5 font-mono text-[10.5px] font-bold text-zinc-200">{title} - Trade history, PNL % and PNL $ {isDay ? "(click a day to see its hours)" : ""}</p>
       <table className="w-full text-left font-mono text-xs leading-tight">
         <thead><tr>{chart.columns.map((c, i) => (<th key={i} className="border-b border-zinc-800 px-2 py-1 text-xs font-medium text-zinc-400">{c}</th>))}</tr></thead>
         <tbody>

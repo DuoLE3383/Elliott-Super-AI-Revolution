@@ -366,7 +366,7 @@ export function PriceChart({
     return (
       <div
         ref={wrapRef}
-        className={`flex items-center justify-center rounded-lg border border-zinc-800 bg-zinc-950 text-sm text-zinc-500 ${fill ? "h-full" : "h-64"}`}
+        className={`flex items-center justify-center rounded-lg border border-zinc-800 bg-zinc-950 text-[10.5px] text-zinc-500 ${fill ? "h-full" : "h-64"}`}
       >
         {t(lang, "chart.empty")}
       </div>

@@ -145,7 +145,7 @@ export function AutoTopbar({ liveOn, dryOn, breadth, notifCount = 0, onStartAll,
           </Link>
         </Button>
         <div className="mr-1 hidden min-w-0 lg:block">
-          <h1 className="text-[15px] font-bold leading-tight text-white">AI Revolution Console</h1>
+          <h1 className="text-[11px] font-bold leading-tight text-white">AI Revolution Console</h1>
           <p className="text-[10px] leading-tight text-zinc-500">Four strategies — one engine</p>
         </div>
 
@@ -241,7 +241,7 @@ export function AutoTopbar({ liveOn, dryOn, breadth, notifCount = 0, onStartAll,
             size="sm"
             onClick={run("start")}
             disabled={busy != null}
-            className="h-9 gap-1.5 rounded-xl border border-emerald-400/40 bg-gradient-to-b from-emerald-500 to-emerald-700 px-4 text-[12px] font-bold text-white shadow-[0_0_16px_rgba(16,185,129,0.35)] hover:from-emerald-400 hover:to-emerald-600 disabled:opacity-60"
+            className="h-9 gap-1.5 rounded-xl border border-emerald-400/40 bg-gradient-to-b from-emerald-500 to-emerald-700 px-4 text-[10px] font-bold text-white shadow-[0_0_16px_rgba(16,185,129,0.35)] hover:from-emerald-400 hover:to-emerald-600 disabled:opacity-60"
           >
             <Play className="h-3.5 w-3.5 fill-current" />
             START ALL
@@ -250,7 +250,7 @@ export function AutoTopbar({ liveOn, dryOn, breadth, notifCount = 0, onStartAll,
             size="sm"
             onClick={run("stop")}
             disabled={busy != null}
-            className="h-9 gap-1.5 rounded-xl border border-rose-400/40 bg-gradient-to-b from-rose-500 to-rose-700 px-4 text-[12px] font-bold text-white shadow-[0_0_16px_rgba(244,63,94,0.3)] hover:from-rose-400 hover:to-rose-600 disabled:opacity-60"
+            className="h-9 gap-1.5 rounded-xl border border-rose-400/40 bg-gradient-to-b from-rose-500 to-rose-700 px-4 text-[10px] font-bold text-white shadow-[0_0_16px_rgba(244,63,94,0.3)] hover:from-rose-400 hover:to-rose-600 disabled:opacity-60"
           >
             <Square className="h-3 w-3 fill-current" />
             STOP ALL

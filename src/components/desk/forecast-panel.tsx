@@ -23,7 +23,7 @@ function FCell({
   return (
     <div className="min-w-0 rounded-sm border border-white/10 bg-white/[0.02] px-2.5 py-2">
       <div className="truncate text-[8.5px] tracking-[0.18em] text-zinc-600">{label}</div>
-      <div className={`truncate text-[15px] font-bold leading-6 ${valueClass}`}>{value}</div>
+      <div className={`truncate text-[11px] font-bold leading-6 ${valueClass}`}>{value}</div>
       {sub ? (
         <div className="truncate text-[9.5px] leading-4 text-zinc-500" title={sub}>
           {sub}

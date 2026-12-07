@@ -75,7 +75,7 @@ function BalanceHero({ account }: { account: AccountState }) {
         <div className="text-[8.5px] tracking-[0.18em] text-zinc-500">PNL</div>
         <div
           key={account.pnl}
-          className="flash-up mt-0.5 whitespace-nowrap text-[21px] font-bold leading-[26px] tracking-wide tabular-nums text-emerald-300 glow-green"
+          className="flash-up mt-0.5 whitespace-nowrap text-[16px] font-bold leading-[26px] tracking-wide tabular-nums text-emerald-300 glow-green"
         >
           {fmtUsd(account.pnl, false)}
         </div>
@@ -92,13 +92,13 @@ function BalanceHero({ account }: { account: AccountState }) {
         <div className="mt-2 grid grid-cols-2 gap-2">
           <div className="rounded-sm border border-amber-400/20 bg-amber-400/[0.05] px-2 py-1.5">
             <div className="text-[8px] tracking-[0.16em] text-amber-500/80">LOCKED</div>
-            <div className="mt-0.5 whitespace-nowrap text-[14px] font-bold leading-[18px] tabular-nums text-amber-300">
+            <div className="mt-0.5 whitespace-nowrap text-[10.5px] font-bold leading-[18px] tabular-nums text-amber-300">
               {fmtUsd(account.locked, false)}
             </div>
           </div>
           <div className="rounded-sm border border-emerald-400/20 bg-emerald-400/[0.05] px-2 py-1.5">
             <div className="text-[8px] tracking-[0.16em] text-emerald-500/80">AVAILABLE</div>
-            <div className="mt-0.5 whitespace-nowrap text-[14px] font-bold leading-[18px] tabular-nums text-emerald-300">
+            <div className="mt-0.5 whitespace-nowrap text-[10.5px] font-bold leading-[18px] tabular-nums text-emerald-300">
               {fmtUsd(account.available, false)}
             </div>
           </div>

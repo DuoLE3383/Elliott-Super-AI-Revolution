@@ -18,8 +18,8 @@ export function ForceBar({ symbol, interval }: { symbol: string; interval: strin
   };
   return (
     <div className="flex w-full gap-2 px-3 pb-3">
-      <button type="button" onClick={() => doForce("LONG")} className="flex-1 rounded bg-emerald-600 px-3 py-2 font-mono text-sm font-bold text-white hover:bg-emerald-500">Force LONG {base} {interval}</button>
-      <button type="button" onClick={() => doForce("SHORT")} className="flex-1 rounded bg-rose-600 px-3 py-2 font-mono text-sm font-bold text-white hover:bg-rose-500">Force SHORT {base} {interval}</button>
+      <button type="button" onClick={() => doForce("LONG")} className="flex-1 rounded bg-emerald-600 px-3 py-2 font-mono text-[10.5px] font-bold text-white hover:bg-emerald-500">Force LONG {base} {interval}</button>
+      <button type="button" onClick={() => doForce("SHORT")} className="flex-1 rounded bg-rose-600 px-3 py-2 font-mono text-[10.5px] font-bold text-white hover:bg-rose-500">Force SHORT {base} {interval}</button>
     </div>
   );
 }

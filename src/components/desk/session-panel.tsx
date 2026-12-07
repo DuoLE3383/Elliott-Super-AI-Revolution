@@ -18,7 +18,7 @@ function Cell({
     <div className="flex min-w-0 flex-col">
       <span className="whitespace-nowrap text-[9.5px] tracking-[0.2em] text-zinc-600">{label}</span>
       <span className="flex items-baseline gap-1.5 whitespace-nowrap">
-        <span className={`text-[13px] font-bold leading-5 ${valueClass}`}>{value}</span>
+        <span className={`text-[10px] font-bold leading-5 ${valueClass}`}>{value}</span>
         {sub ? <span className="text-[9px] leading-4 text-zinc-600">{sub}</span> : null}
       </span>
     </div>

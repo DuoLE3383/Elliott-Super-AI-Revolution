@@ -44,7 +44,7 @@ export default function LoginPage() {
         className="relative z-10 w-full max-w-sm rounded-xl border border-white/10 bg-black/70 p-6 backdrop-blur-sm"
       >
         <div className="mb-5 flex items-center gap-2">
-          <span className="text-sm font-bold tracking-[0.22em] text-zinc-100">
+          <span className="text-[10.5px] font-bold tracking-[0.22em] text-zinc-100">
             ELLIOT<span className="text-emerald-400">▌</span>
           </span>
           <span className="text-[9px] tracking-[0.28em] text-zinc-500">RESTRICTED ACCESS</span>
@@ -58,7 +58,7 @@ export default function LoginPage() {
           value={password}
           autoFocus
           onChange={(e) => setPassword(e.target.value)}
-          className="w-full rounded-md border border-white/15 bg-[#0a0f1a] px-3 py-2 text-sm text-zinc-100 outline-none focus:border-emerald-400/50"
+          className="w-full rounded-md border border-white/15 bg-[#0a0f1a] px-3 py-2 text-[10.5px] text-zinc-100 outline-none focus:border-emerald-400/50"
           placeholder="••••••••"
         />
         {error && <p className="mt-2 text-xs text-rose-400">{error}</p>}

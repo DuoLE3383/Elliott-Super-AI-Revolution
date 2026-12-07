@@ -49,7 +49,7 @@ function Tile({ label, value, valueClass }: { label: string; value: string; valu
   return (
     <div className="min-w-0 rounded-lg border border-zinc-800 bg-zinc-950/40 p-2">
       <p className="whitespace-normal leading-snug text-[10px] font-medium uppercase tracking-wide text-zinc-500">{label}</p>
-      <p className={`mt-0.5 whitespace-normal leading-snug font-mono text-sm font-bold ${valueClass ?? "text-zinc-100"}`}>{value}</p>
+      <p className={`mt-0.5 whitespace-normal leading-snug font-mono text-[10.5px] font-bold ${valueClass ?? "text-zinc-100"}`}>{value}</p>
     </div>
   );
 }
@@ -85,7 +85,7 @@ export function XgbPanel({
       <CardHeader className="pb-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0">
-            <CardTitle className="flex items-center gap-1.5 text-base font-semibold text-zinc-100">
+            <CardTitle className="flex items-center gap-1.5 text-[12px] font-semibold text-zinc-100">
               <BrainCircuit className="h-4 w-4 text-teal-400" />
               {t(lang, "xgb.title")}
             </CardTitle>

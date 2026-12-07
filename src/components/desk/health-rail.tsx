@@ -73,19 +73,19 @@ export function HealthRail({
         <div className="grid grid-cols-3 gap-2">
           <div className="min-w-0">
             <div className="text-[8.5px] tracking-[0.16em] text-zinc-600">PNL</div>
-            <div className="truncate text-[12px] font-bold leading-5 text-zinc-100">
+            <div className="truncate text-[10px] font-bold leading-5 text-zinc-100">
               {fmtUsd(account.pnl, false)}
             </div>
           </div>
           <div className="min-w-0">
             <div className="text-[8.5px] tracking-[0.16em] text-zinc-600">LOCKED</div>
-            <div className="truncate text-[12px] font-bold leading-5 text-amber-300">
+            <div className="truncate text-[10px] font-bold leading-5 text-amber-300">
               {fmtUsd(account.locked, false)}
             </div>
           </div>
           <div className="min-w-0">
             <div className="text-[8.5px] tracking-[0.16em] text-zinc-600">AVAILABLE</div>
-            <div className="truncate text-[12px] font-bold leading-5 text-emerald-300">
+            <div className="truncate text-[10px] font-bold leading-5 text-emerald-300">
               {fmtUsd(account.available, false)}
             </div>
           </div>

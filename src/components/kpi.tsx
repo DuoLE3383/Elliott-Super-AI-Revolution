@@ -74,7 +74,7 @@ export function KpiCards({
         {opts?.icon}
       </div>
       <p className="mt-0.5 flex items-baseline gap-1.5">
-        <span className={`shrink-0 font-mono text-[13px] font-bold leading-tight ${opts?.valueClass ?? "text-zinc-100"}`}>
+        <span className={`shrink-0 font-mono text-[10px] font-bold leading-tight ${opts?.valueClass ?? "text-zinc-100"}`}>
           {value}
         </span>
         <span className="min-w-0 flex-1 whitespace-normal leading-snug text-[10px] leading-tight text-zinc-500">{sub}</span>
@@ -134,12 +134,12 @@ export function KpiCards({
           <span className="text-[10px] font-bold uppercase tracking-wide text-emerald-300">
             {t(lang, "kpi.autoLabel")}
           </span>
-          <span className={`font-mono text-sm font-bold ${sideCls}`}>{autoOpen.side}</span>
-          <span className="font-mono text-sm font-semibold text-zinc-100">
+          <span className={`font-mono text-[10.5px] font-bold ${sideCls}`}>{autoOpen.side}</span>
+          <span className="font-mono text-[10.5px] font-semibold text-zinc-100">
             {autoOpen.symbol.replace("USDT", "")}
             <span className="text-zinc-500"> · {autoOpen.interval}</span>
           </span>
-          <span className={`ml-auto font-mono text-base font-bold ${roi >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
+          <span className={`ml-auto font-mono text-[12px] font-bold ${roi >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
             {roi >= 0 ? "+" : ""}
             {roi.toFixed(2)}%
           </span>

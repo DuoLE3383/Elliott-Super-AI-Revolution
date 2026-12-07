@@ -94,7 +94,7 @@ export function Stage({
           ) : (
             <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${c.dot} ${open ? "" : "opacity-50"}`} />
           )}
-          <span className={`flex min-w-0 items-center gap-1.5 text-[13px] font-semibold ${c.text}`}>
+          <span className={`flex min-w-0 items-center gap-1.5 text-[10px] font-semibold ${c.text}`}>
             {icon}
             <span className="truncate leading-snug" title={title}>{title}</span>
           </span>

@@ -114,7 +114,7 @@ export function AutoAnalytics({ lang, auto }: { lang: Lang; auto: AutoState | nu
   return (
     <Card className="border-zinc-800 bg-zinc-900/60">
       <CardHeader className="px-3 pb-2">
-        <CardTitle className="text-base font-semibold text-zinc-100">{t(lang, "ana.title")}</CardTitle>
+        <CardTitle className="text-[12px] font-semibold text-zinc-100">{t(lang, "ana.title")}</CardTitle>
         <div className="mt-2 flex gap-1">
           {tabs.map((tb) => (
             <button key={tb} onClick={() => setBook(tb)} className={`rounded-md border px-2.5 py-1 font-mono text-xs ${book === tb ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-300' : 'border-zinc-700 text-zinc-400 hover:text-zinc-200'}`}>{tb === 'ALL' ? 'ALL' : `Book ${tb}`}</button>
@@ -128,7 +128,7 @@ export function AutoAnalytics({ lang, auto }: { lang: Lang; auto: AutoState | nu
           {kpis.map((k) => (
             <div key={k.label} className="rounded-lg border border-zinc-800 bg-zinc-950/40 px-2 py-1.5" title={k.tip ?? ""}>
               <p className="text-[10px] uppercase tracking-wide text-zinc-600">{k.label}</p>
-              <p className={`font-mono text-sm font-semibold ${k.cls ?? "text-zinc-200"}`}>{k.value}</p>
+              <p className={`font-mono text-[10.5px] font-semibold ${k.cls ?? "text-zinc-200"}`}>{k.value}</p>
             </div>
           ))}
         </div>

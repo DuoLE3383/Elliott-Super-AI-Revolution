@@ -188,7 +188,7 @@ export function Analytics({ snap, winRate }: { snap: DeskSnapshot; winRate: numb
           ).map(([k, v, c]) => (
             <div key={k} className="rounded-sm border border-white/10 bg-white/[0.03] px-1 py-1.5 text-center">
               <div className="text-[7.5px] tracking-[0.14em] text-zinc-600">{k}</div>
-              <div className={`mt-0.5 text-[12px] font-bold leading-[15px] tabular-nums ${c}`}>{v}</div>
+              <div className={`mt-0.5 text-[10px] font-bold leading-[15px] tabular-nums ${c}`}>{v}</div>
             </div>
           ))}
         </div>

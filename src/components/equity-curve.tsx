@@ -35,7 +35,7 @@ export function EquityCurve({ lang, papers }: { lang: Lang; papers: Paper[] }) {
     <Card className="border-zinc-800 bg-zinc-900/60">
       <CardHeader className="pb-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <CardTitle className="flex items-center gap-2 text-base font-semibold text-zinc-100">
+          <CardTitle className="flex items-center gap-2 text-[12px] font-semibold text-zinc-100">
             <LineChart className="h-4 w-4 text-zinc-500" />
             {t(lang, "equity.title")}
             <span className="ml-1 font-mono text-xs font-normal text-zinc-500">

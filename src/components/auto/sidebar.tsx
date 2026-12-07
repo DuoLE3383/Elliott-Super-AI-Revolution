@@ -67,7 +67,7 @@ export function AutoSidebar() {
           <LogoMark />
         </div>
         <div className="min-w-0">
-          <p className="whitespace-normal leading-snug text-[15px] font-bold leading-tight text-white">Elliott</p>
+          <p className="whitespace-normal leading-snug text-[11px] font-bold leading-tight text-white">Elliott</p>
           <p className="whitespace-normal leading-snug text-[10px] leading-tight text-zinc-500">AI Trading Engine</p>
           <p className="font-mono text-[10px] leading-tight text-cyan-500/80">{APP_VERSION}</p>
         </div>
@@ -83,7 +83,7 @@ export function AutoSidebar() {
               key={item.href}
               href={item.href}
               aria-current={active ? "page" : undefined}
-              className={`group relative flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-medium transition-colors ${
+              className={`group relative flex items-center gap-2.5 rounded-lg px-3 py-2 text-[10px] font-medium transition-colors ${
                 active
                   ? "bg-gradient-to-r from-sky-950/80 to-transparent text-white"
                   : "text-zinc-400 hover:bg-[#0d1526] hover:text-zinc-200"
@@ -139,7 +139,7 @@ export function AutoSidebar() {
           </span>
           System Online
         </p>
-        <p className="mt-0.5 font-mono text-[12px] font-bold text-zinc-100">{now || "··:··:·· (UTC+7)"}</p>
+        <p className="mt-0.5 font-mono text-[10px] font-bold text-zinc-100">{now || "··:··:·· (UTC+7)"}</p>
       </div>
     </aside>
   );

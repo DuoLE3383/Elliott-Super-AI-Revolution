@@ -37,12 +37,12 @@ export function AutoHistory(props: any) {
         <div className="hidden grid grid-cols-3 gap-2">
           <div className="rounded-lg border border-zinc-800 bg-zinc-950/40 p-2">
             <p className="whitespace-normal leading-snug text-[10px] uppercase tracking-wide text-zinc-500">{t(lang, "auto.capital.now")}</p>
-            <p className="mt-0.5 whitespace-normal leading-snug font-mono text-[16px] font-bold text-zinc-100">{capitalNow.toFixed(2)}</p>
+            <p className="mt-0.5 whitespace-normal leading-snug font-mono text-[12px] font-bold text-zinc-100">{capitalNow.toFixed(2)}</p>
             <p className="whitespace-normal leading-snug text-[9px] text-zinc-600">{t(lang, "auto.capital.start", { n: auto?.walletCapital ?? cfg.capital })}</p>
           </div>
           <div className="rounded-lg border border-zinc-800 bg-zinc-950/40 p-2">
             <p className="whitespace-normal leading-snug text-[10px] uppercase tracking-wide text-zinc-500">Net ROI</p>
-            <p className={`mt-0.5 whitespace-normal leading-snug font-mono text-[16px] font-bold ${(auto?.stats.netPnlPct ?? 0) >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
+            <p className={`mt-0.5 whitespace-normal leading-snug font-mono text-[12px] font-bold ${(auto?.stats.netPnlPct ?? 0) >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
               {(auto?.stats.netPnlPct ?? 0) >= 0 ? "+" : ""}
               {(auto?.stats.netPnlPct ?? 0).toFixed(2)}%
             </p>
@@ -50,7 +50,7 @@ export function AutoHistory(props: any) {
           </div>
           <div className="rounded-lg border border-zinc-800 bg-zinc-950/40 p-2">
             <p className="whitespace-normal leading-snug text-[10px] uppercase tracking-wide text-zinc-500">Win</p>
-            <p className="mt-0.5 whitespace-normal leading-snug font-mono text-[16px] font-bold text-zinc-100">{(auto?.stats.winRate ?? 0).toFixed(2)}%</p>
+            <p className="mt-0.5 whitespace-normal leading-snug font-mono text-[12px] font-bold text-zinc-100">{(auto?.stats.winRate ?? 0).toFixed(2)}%</p>
             <p className="whitespace-normal leading-snug text-[9px] text-zinc-600">
               {auto?.stats.wins ?? 0}/{auto?.stats.closed ?? 0}
             </p>
@@ -323,7 +323,7 @@ export function AutoHistory(props: any) {
               return (
                 <div key={side} className="rounded-md border border-zinc-800/80 bg-zinc-900/40 px-2 py-1.5">
                   <p className={`font-mono text-[10px] font-bold ${side === "LONG" ? "text-emerald-400" : "text-rose-400"}`}>{side}</p>
-                  <p className="mt-0.5 font-mono text-sm font-bold text-zinc-100">{wr.toFixed(2)}%</p>
+                  <p className="mt-0.5 font-mono text-[10.5px] font-bold text-zinc-100">{wr.toFixed(2)}%</p>
                   <p className="font-mono text-[9px] text-zinc-600">
                     {wins}/{closed.length} · <span className={net >= 0 ? "text-emerald-400/80" : "text-rose-400/80"}>{net >= 0 ? "+" : ""}{net.toFixed(2)}%</span>
                   </p>

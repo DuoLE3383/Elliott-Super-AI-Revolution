@@ -594,7 +594,7 @@ export default function AiPage() {
             </Link>
           </Button>
           <div className="min-w-0 flex-1">
-            <h1 className="flex items-center gap-2 text-base font-bold text-zinc-100 sm:text-lg">
+            <h1 className="flex items-center gap-2 text-[12px] font-bold text-zinc-100 sm:text-[13px]">
               <BrainCircuit className="h-5 w-5 text-teal-400" />
               {t(lang, "ai.title")}
             </h1>
@@ -676,7 +676,7 @@ export default function AiPage() {
                         />
                         <span className="min-w-0 flex-1">
                           <span
-                            className={`block truncate text-[12px] font-semibold leading-tight ${
+                            className={`block truncate text-[10px] font-semibold leading-tight ${
                               nd.active ? "text-zinc-100" : "text-zinc-300"
                             }`}
                           >
@@ -708,7 +708,7 @@ export default function AiPage() {
                           style={{ background: col, boxShadow: nd.active ? `0 0 8px ${col}` : undefined }}
                         />
                         <span className="min-w-0 flex-1">
-                          <span className={`block truncate text-[12px] font-semibold leading-tight ${nd.active ? "text-zinc-100" : "text-zinc-300"}`}>
+                          <span className={`block truncate text-[10px] font-semibold leading-tight ${nd.active ? "text-zinc-100" : "text-zinc-300"}`}>
                             {nd.label}
                           </span>
                           <span className="block truncate text-[10px] leading-tight text-zinc-500">{nd.sub}</span>
@@ -1388,7 +1388,7 @@ export default function AiPage() {
       <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
         <DialogContent className="flex max-h-[88dvh] flex-col gap-3 border-zinc-800 bg-zinc-900 p-4 text-zinc-100 sm:max-w-3xl sm:p-5">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-1.5 text-base">
+            <DialogTitle className="flex items-center gap-1.5 text-[12px]">
               <SlidersHorizontal className="h-4 w-4 text-teal-400" />
               {t(lang, "ai.settings")}
             </DialogTitle>

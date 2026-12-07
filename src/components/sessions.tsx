@@ -101,7 +101,7 @@ export function SessionsPanel({
     <Card className="min-w-0 border-zinc-800 bg-zinc-900/60">
       <CardHeader className="pb-2">
         <div className="flex items-center justify-between gap-2">
-          <CardTitle className="flex items-center gap-2 text-base font-semibold text-zinc-100">
+          <CardTitle className="flex items-center gap-2 text-[12px] font-semibold text-zinc-100">
             <Clock className="h-4 w-4 text-zinc-500" />
             {t(lang, "sess.title")}
           </CardTitle>
@@ -201,10 +201,10 @@ export function SessionsPanel({
               {forecast ? (
                 <>
                   <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                    <span className={`rounded-md border px-2 py-0.5 font-mono text-sm font-bold ${callCls(forecast.call)}`}>
+                    <span className={`rounded-md border px-2 py-0.5 font-mono text-[10.5px] font-bold ${callCls(forecast.call)}`}>
                       {forecast.call}
                     </span>
-                    <span className="font-mono text-[12px] text-zinc-300">
+                    <span className="font-mono text-[10px] text-zinc-300">
                       {forecast.score >= 0 ? "+" : ""}
                       {forecast.score}
                       <span className="ml-1.5 text-[10px] text-zinc-500">
@@ -270,10 +270,10 @@ export function SessionsPanel({
                         {t(lang, "sess.forecast.next", { sess: nx ? t(lang, SESSION_LABEL[nx.key]) : "", in: inLabel })}
                       </p>
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className={`rounded-md border px-2 py-0.5 font-mono text-sm font-bold ${callCls(call)}`}>
+                        <span className={`rounded-md border px-2 py-0.5 font-mono text-[10.5px] font-bold ${callCls(call)}`}>
                           {call}
                         </span>
-                        <span className="font-mono text-[12px] text-zinc-300">Bull {bull.toFixed(2)}%</span>
+                        <span className="font-mono text-[10px] text-zinc-300">Bull {bull.toFixed(2)}%</span>
                         <span className="text-[10px] text-zinc-500">{t(lang, "sess.forecast.conf", { p: conf.toFixed(2) })}</span>
                       </div>
                       <p className="text-[10px] text-zinc-600">{t(lang, "sess.forecast.rule")}</p>
@@ -407,7 +407,7 @@ export function SessionsPanel({
                 <div className="mt-2">
                   <div className="flex items-baseline justify-between gap-2">
                     <span className="text-[11px] text-zinc-500">{t(lang, "pulse.fg")}</span>
-                    <span className={`font-mono text-sm font-bold ${fgColor}`}>
+                    <span className={`font-mono text-[10.5px] font-bold ${fgColor}`}>
                       {fg.now.value}
                       <span className="ml-1 text-[11px] font-semibold text-zinc-400">{fg.now.label}</span>
                       {fgDelta != null && (

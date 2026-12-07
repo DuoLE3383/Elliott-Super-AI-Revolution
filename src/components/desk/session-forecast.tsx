@@ -64,7 +64,7 @@ export function SessionForecast() {
         {verdict ? (
           <>
             <div className="flex items-center justify-between gap-2">
-              <span className={`rounded border px-2 py-1 text-[12px] font-bold tracking-wider ${CALL_TONE[verdict.call]}`}>
+              <span className={`rounded border px-2 py-1 text-[10px] font-bold tracking-wider ${CALL_TONE[verdict.call]}`}>
                 {verdict.call}
               </span>
               <span className="text-right text-[10px] tabular-nums text-zinc-300">

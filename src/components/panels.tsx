@@ -70,7 +70,7 @@ function Row({
         {icon}
         {label}
       </span>
-      <span className={`font-mono text-sm font-semibold ${className ?? "text-zinc-100"}`}>{value}</span>
+      <span className={`font-mono text-[10.5px] font-semibold ${className ?? "text-zinc-100"}`}>{value}</span>
     </div>
   );
 }
@@ -137,7 +137,7 @@ export function SignalDock({
     <Card className="border-zinc-800 bg-zinc-900/60">
       <CardHeader className="pb-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <CardTitle className="text-base font-semibold text-zinc-100">{t(lang, "dock.title")}</CardTitle>
+          <CardTitle className="text-[12px] font-semibold text-zinc-100">{t(lang, "dock.title")}</CardTitle>
           <div className="flex flex-wrap items-center gap-1.5">
             <Badge
               variant="outline"
@@ -263,7 +263,7 @@ export function SignalDock({
               <span className="text-xs font-semibold uppercase tracking-wide text-violet-300">
                 {t(lang, "dock.openPos")}
               </span>
-              <span className={`font-mono text-sm font-bold ${SIDE_COLOR(openPaper.side)}`}>{openPaper.side}</span>
+              <span className={`font-mono text-[10.5px] font-bold ${SIDE_COLOR(openPaper.side)}`}>{openPaper.side}</span>
             </div>
             <Row
               label={t(lang, "dock.row.entry")}
@@ -338,7 +338,7 @@ export function SignalDock({
               <span className="text-xs font-semibold uppercase tracking-wide text-zinc-400">
                 {t(lang, "dock.pending")}
               </span>
-              <span className={`font-mono text-sm font-bold ${SIDE_COLOR(pending.side)}`}>{pending.side}</span>
+              <span className={`font-mono text-[10.5px] font-bold ${SIDE_COLOR(pending.side)}`}>{pending.side}</span>
             </div>
             <p className="text-xs leading-relaxed text-zinc-300">
               {needText(pending.side)}
@@ -365,7 +365,7 @@ export function SignalDock({
               <span className="text-xs font-semibold uppercase tracking-wide text-zinc-400">
                 {t(lang, "dock.entryPlan")}
               </span>
-              <span className={`font-mono text-sm font-bold ${SIDE_COLOR(planSide)}`}>{planSide}</span>
+              <span className={`font-mono text-[10.5px] font-bold ${SIDE_COLOR(planSide)}`}>{planSide}</span>
             </div>
             <Row
               label={t(lang, "dock.row.entry")}
@@ -474,7 +474,7 @@ export function SignalDock({
               >
                 {pinnedSig.dir}
               </Badge>
-              <span className="font-mono text-sm text-zinc-200">{fmtPrice(pinnedSig.price)}</span>
+              <span className="font-mono text-[10.5px] text-zinc-200">{fmtPrice(pinnedSig.price)}</span>
               <span className="text-[11px] text-zinc-500">{fmtTime(pinnedSig.t, lang)}</span>
               {!pinnedSig.smaOk && (
                 <Badge variant="outline" className="border-zinc-700 text-zinc-500">

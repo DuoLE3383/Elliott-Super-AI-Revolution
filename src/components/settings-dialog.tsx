@@ -154,7 +154,7 @@ export function SettingsDialog({ lang, open, onOpenChange, settings, onApply, wy
                   onChange={(e) =>
                     setDraft((d) => ({ ...d, [f.key]: e.target.value === "" ? 0 : Number(e.target.value) }))
                   }
-                  className="h-8 border-zinc-700 bg-zinc-950 font-mono text-sm"
+                  className="h-8 border-zinc-700 bg-zinc-950 font-mono text-[10.5px]"
                 />
               </div>
             ))}
@@ -252,7 +252,7 @@ export function SettingsDialog({ lang, open, onOpenChange, settings, onApply, wy
                       onChange={(e) =>
                         setDraftW((d) => ({ ...d, sens: e.target.value === "" ? 0 : Number(e.target.value) }))
                       }
-                      className="h-8 border-zinc-700 bg-zinc-950 font-mono text-sm"
+                      className="h-8 border-zinc-700 bg-zinc-950 font-mono text-[10.5px]"
                     />
                   </div>
                   <div className="flex items-end pb-0.5">

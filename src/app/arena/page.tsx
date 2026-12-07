@@ -17,11 +17,11 @@ const num = (x: number | null | undefined, digits = 2): string =>
 function StatCard({ title, sub, s, accent }: { title: string; sub: string; s: ArenaSnapshot["a"]; accent: string }) {
   return (
     <div className="flex-1 rounded-lg border border-white/10 bg-white/5 p-4">
-      <div className="text-lg font-semibold" style={{ color: accent }}>
+      <div className="text-[13px] font-semibold" style={{ color: accent }}>
         {title}
       </div>
       <div className="mb-3 text-xs text-white/50">{sub}</div>
-      <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
+      <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-[10.5px]">
         <span className="text-white/50">Closed / open trades</span>
         <span>
           {s.nClosed} / {s.nOpen}
@@ -53,7 +53,7 @@ function StatCard({ title, sub, s, accent }: { title: string; sub: string; s: Ar
 function EquityChart({ aEquity, bEquity, cEquity, dEquity }: { aEquity: ArenaSnapshot["aEquity"]; bEquity: ArenaSnapshot["bEquity"]; cEquity: ArenaSnapshot["cEquity"]; dEquity: ArenaSnapshot["dEquity"] }) { // D — Liquid: line already ve san, them legend ben below
   const all = [...aEquity.map((p) => p.capital), ...bEquity.map((p) => p.capital), ...cEquity.map((p) => p.capital), ...dEquity.map((p) => p.capital)];
   if (all.length < 2) {
-    return <div className="p-6 text-center text-sm text-white/40">Not enough closed trades to draw the equity curve — books are still accumulating.</div>;
+    return <div className="p-6 text-center text-[10.5px] text-white/40">Not enough closed trades to draw the equity curve — books are still accumulating.</div>;
   }
   const trueMin = Math.min(...all);
   const trueMax = Math.max(...all);
@@ -112,15 +112,15 @@ export default async function ArenaPage() {
       <AppHeader />
       <main className="mx-auto max-w-5xl space-y-4 p-4">
       <div>
-        <h1 className="text-2xl font-bold">Arena A/B/C/D — Vulcan vs Elliott vs Wyckoff vs Liquid</h1>
-        <p className="mt-1 text-sm text-white/50">
+        <h1 className="text-[18px] font-bold">Arena A/B/C/D — Vulcan vs Elliott vs Wyckoff vs Liquid</h1>
+        <p className="mt-1 text-[10.5px] text-white/50">
           Four dry-run books in parallel, all starting from the same reset-wallet capital. A = DonchianBreakout (15m, lev 5, ATR stop) ·
           B = the current Elliott engine · C = the original 5-layer Wyckoff funnel (daily candles, lev 1, long-only, since 0.2.97) ·
           D = Liquid — Wyckoff distribution SHORT book (daily · Upthrust/Breakdown, only SHORT when RISK_OFF). ROI uses
           the same formula, so they compare directly. LIVE below is book B's real-order matching layer when LIVE is on.
         </p>
       </div>
-      {err && <div className="rounded border border-rose-500/40 bg-rose-500/10 p-3 text-sm text-rose-300">Arena error: {err}</div>}
+      {err && <div className="rounded border border-rose-500/40 bg-rose-500/10 p-3 text-[10.5px] text-rose-300">Arena error: {err}</div>}
       {snap && (
         <>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
@@ -131,7 +131,7 @@ export default async function ArenaPage() {
           </div>
           <EquityChart aEquity={snap.aEquity} bEquity={snap.bEquity} cEquity={snap.cEquity} dEquity={snap.dEquity} />
           <div className="overflow-x-auto rounded-lg border border-white/10">
-            <table className="w-full text-sm">
+            <table className="w-full text-[10.5px]">
               <thead className="bg-white/5 text-left text-white/50">
                 <tr>
                   <th className="px-3 py-2">Symbol</th>
@@ -174,10 +174,10 @@ export default async function ArenaPage() {
           </div>
           <div className="rounded-lg border border-white/10 bg-white/5 p-4">
             <div className="flex items-center justify-between">
-              <div className="text-lg font-semibold text-emerald-300">LIVE — real mirror of B</div>
+              <div className="text-[13px] font-semibold text-emerald-300">LIVE — real mirror of B</div>
               <span className="rounded border border-emerald-700/60 px-2 py-0.5 text-[11px] text-emerald-300">{snap.live.on ? "ON" : "OFF"}</span>
             </div>
-            <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-3">
+            <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-[10.5px] sm:grid-cols-3">
               <span className="text-white/50">Real filled orders</span>
               <span>
                 {snap.live.nClosed} closed / {snap.live.nOpen} open

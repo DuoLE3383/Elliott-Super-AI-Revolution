@@ -78,7 +78,7 @@ export function Watchlist({
     <Card className="min-w-0 border-zinc-800 bg-zinc-900/60">
       <CardHeader className="pb-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <CardTitle className="text-base font-semibold text-zinc-100">
+          <CardTitle className="text-[12px] font-semibold text-zinc-100">
             {t(lang, "watch.title")}
             <span className="ml-2 font-mono text-xs font-normal text-zinc-500">
               {t(lang, "watch.cap", { n: pairs.length, m: cap })}

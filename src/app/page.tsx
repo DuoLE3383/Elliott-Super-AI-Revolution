@@ -1185,7 +1185,7 @@ export default function Home() {
             <Card className="border-rose-900 bg-rose-950/30">
               <CardContent className="flex flex-col items-center gap-3 p-10 text-center">
                 <AlertTriangle className="h-8 w-8 text-rose-500" />
-                <p className="text-sm font-semibold text-rose-300">{t(lang, "toast.error")}</p>
+                <p className="text-[10.5px] font-semibold text-rose-300">{t(lang, "toast.error")}</p>
                 <p className="font-mono text-xs text-rose-400/70">{error}</p>
                 <Button
                   className="bg-rose-600 text-white hover:bg-rose-500"
@@ -1271,7 +1271,7 @@ export default function Home() {
                 <CardHeader className="shrink-0 border-b border-zinc-800/70 px-3 py-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                     <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-                      <CardTitle className="text-sm font-bold text-zinc-100">
+                      <CardTitle className="text-[10.5px] font-bold text-zinc-100">
                         {symbolLabel(symbol)}
                         <span className="ml-1.5 hidden font-mono text-[11px] font-normal text-zinc-500 sm:inline">
                           {symbol} · {interval}
@@ -1282,7 +1282,7 @@ export default function Home() {
                       </CardTitle>
                       {/* gia large cham mau theo huong tick gan most — nhu san */}
                       <span
-                        className={`font-mono text-sm font-bold transition-colors duration-300 ${live ? (live.up ? "text-emerald-400" : "text-rose-400") : "text-zinc-100"
+                        className={`font-mono text-[10.5px] font-bold transition-colors duration-300 ${live ? (live.up ? "text-emerald-400" : "text-rose-400") : "text-zinc-100"
                           }`}
                       >
                         {fmtPrice(lastClose)}

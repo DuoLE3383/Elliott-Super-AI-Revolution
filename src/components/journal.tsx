@@ -123,7 +123,7 @@ export function Journal({ lang, papers, symbol, interval, maxListClass = "max-h-
           {t(lang, "journal.count", { n: filtered.length })}
         </span>
       ) : (
-        <CardTitle className="text-base font-semibold text-zinc-100">
+        <CardTitle className="text-[12px] font-semibold text-zinc-100">
           {t(lang, "journal.title")}{" "}
           <span className="ml-1 text-xs font-normal text-zinc-500">
             {t(lang, "journal.count", { n: filtered.length })}
@@ -218,7 +218,7 @@ export function Journal({ lang, papers, symbol, interval, maxListClass = "max-h-
                 {showSymbol && (
                   <span className="font-mono text-[11px] font-semibold text-zinc-400">{p.symbol.replace("USDT", "")}</span>
                 )}
-                <span className={`font-mono text-sm font-bold ${SIDE_COLOR(p.side)}`}>
+                <span className={`font-mono text-[10.5px] font-bold ${SIDE_COLOR(p.side)}`}>
                   {p.side}
                   {p.leverage > 1 && <span className="ml-1 text-[10px] text-amber-500">×{p.leverage}</span>}
                 </span>

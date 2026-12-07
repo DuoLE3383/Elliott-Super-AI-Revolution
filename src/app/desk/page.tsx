@@ -17,7 +17,7 @@ import { fmtPct, fmtUsd, fmtUptime } from "@/lib/desk/engine";
 function BootScreen() {
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-[#05070d] font-mono text-zinc-300">
-      <div className="text-sm tracking-[0.3em] text-emerald-400 glow-green">
+      <div className="text-[10.5px] tracking-[0.3em] text-emerald-400 glow-green">
         [ ELLIOT · AI TRADING DESK ]
       </div>
       <div className="mt-3 text-xs text-zinc-500">
@@ -41,7 +41,7 @@ function Stat({
     <div className="flex items-baseline gap-1.5">
       <span className="text-[8px] tracking-[0.18em] text-zinc-500">{label}</span>
       <span
-        className={`whitespace-nowrap text-[12px] font-bold leading-none tabular-nums ${valueClass}`}
+        className={`whitespace-nowrap text-[10px] font-bold leading-none tabular-nums ${valueClass}`}
       >
         {value}
       </span>
@@ -136,7 +136,7 @@ export default function DeskPage() {
                 <path d="M9 1v3M15 1v3M9 20v3M15 20v3M1 9h3M1 15h3M20 9h3M20 15h3" />
               </svg>
             </span>
-            <span className="text-sm font-bold tracking-[0.22em] text-zinc-100">
+            <span className="text-[10.5px] font-bold tracking-[0.22em] text-zinc-100">
               ELLIOT<span className="text-emerald-400 cursor-blink">▌</span>
             </span>
             <span className="hidden text-[9px] tracking-[0.28em] text-zinc-500 md:inline">

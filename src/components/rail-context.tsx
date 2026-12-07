@@ -63,7 +63,7 @@ export function RailContext({ lang, a, stats, whale, openPaper, confirmed }: Pro
             <Compass className="h-3 w-3" />
             {t(lang, "rail.status")}
           </p>
-          <p className={`font-mono text-2xl font-black leading-tight ${sideClass}`}>{side ?? t(lang, "rail.wait")}</p>
+          <p className={`font-mono text-[18px] font-black leading-tight ${sideClass}`}>{side ?? t(lang, "rail.wait")}</p>
           <p className="text-[11px] leading-snug text-zinc-400">{trendLine}</p>
         </div>
 

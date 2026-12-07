@@ -127,7 +127,7 @@ export function StrategyLab({ lang, symbol, interval, refreshKey, onApply }: Pro
       <CardHeader className="pb-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0">
-            <CardTitle className="flex items-center gap-1.5 text-base font-semibold text-zinc-100">
+            <CardTitle className="flex items-center gap-1.5 text-[12px] font-semibold text-zinc-100">
               <FlaskConical className="h-4 w-4 text-amber-400" />
               {t(lang, "sl.title")}
               {rows && (
@@ -252,7 +252,7 @@ export function StrategyLab({ lang, symbol, interval, refreshKey, onApply }: Pro
                   className={`rounded-lg border p-3 ${v.baseline ? "border-zinc-700 bg-zinc-950/50" : "border-zinc-800 bg-zinc-900"}`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="flex items-center gap-1.5 text-sm font-bold text-zinc-200">
+                    <span className="flex items-center gap-1.5 text-[10.5px] font-bold text-zinc-200">
                       <span className="font-mono text-xs text-zinc-500">{idx + 1}.</span>
                       {v.name}
                       {v.baseline && <Pin className="h-3 w-3 text-zinc-500" />}

@@ -65,7 +65,7 @@ export function UniverseCard({ lang, existing, onAddSymbol }: Props) {
     <Card className="min-w-0 border-zinc-800 bg-zinc-900/60">
       <CardHeader className="pb-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <CardTitle className="flex items-center gap-1.5 text-base font-semibold text-zinc-100">
+          <CardTitle className="flex items-center gap-1.5 text-[12px] font-semibold text-zinc-100">
             <ScanLine className="h-4 w-4 text-sky-400" />
             {t(lang, "uni.title")}
           </CardTitle>

@@ -125,7 +125,7 @@ function Panel({ children, className = "" }: { children: ReactNode; className?: 
 function PanelHead({ label, right, dot = "#8b8b94" }: { label: string; right?: ReactNode; dot?: string }) {
   return (
     <div className="flex items-center justify-between gap-2 border-b border-[#1d1d23] px-4 py-2.5">
-      <p className="flex min-w-0 items-center gap-2 text-[12.5px] font-semibold text-zinc-100">
+      <p className="flex min-w-0 items-center gap-2 text-[10px] font-semibold text-zinc-100">
         <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: dot }} />
         <span className="whitespace-normal leading-snug">{label}</span>
       </p>
@@ -198,7 +198,7 @@ function Field({ m }: { m: StatMetric; lang: Lang }) {
       onClick={() => setShow((v) => !v)}
     >
       <p className="whitespace-normal leading-snug text-[10px] uppercase tracking-wide text-zinc-500">{m.k}</p>
-      <p className={`font-mono text-[13px] font-semibold ${toneText(m.tone)} ${m.wide ? "" : "whitespace-normal leading-snug"}`}>{m.v}</p>
+      <p className={`font-mono text-[10px] font-semibold ${toneText(m.tone)} ${m.wide ? "" : "whitespace-normal leading-snug"}`}>{m.v}</p>
       {m.sub && <p className={`text-[10px] text-zinc-500 ${m.wide ? "" : "whitespace-normal leading-snug"}`}>{m.sub}</p>}
       {hint && show && (
         <div className="pointer-events-none absolute bottom-full left-0 z-50 mb-1 w-64 rounded-md border border-[#3a3a42] bg-[#15151a] px-2.5 py-1.5 text-[10px] leading-snug text-zinc-300 shadow-xl">
@@ -636,7 +636,7 @@ export default function StatsPage() {
   const NetCard = ({ label, value, sub, color = "#e9e9ec" }: { label: string; value: string; sub?: string; color?: string }) => (
     <div className="rounded-xl border border-[#232329] bg-[#101014]/95 px-3 py-2.5">
       <p className="text-[9.5px] uppercase tracking-wide text-zinc-500">{label}</p>
-      <p className="mt-0.5 whitespace-normal leading-snug font-mono text-[19px] font-bold leading-tight" style={{ color }}>{value}</p>
+      <p className="mt-0.5 whitespace-normal leading-snug font-mono text-[14px] font-bold leading-tight" style={{ color }}>{value}</p>
       {sub && <p className="mt-0.5 whitespace-normal leading-snug text-[9.5px] text-zinc-500">{sub}</p>}
     </div>
   );
@@ -930,7 +930,7 @@ export default function StatsPage() {
             {navOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
           </button>
           <div className="flex min-w-0 items-baseline gap-2">
-            <p className="whitespace-normal leading-snug text-[15px] font-bold tracking-tight text-zinc-50">{t(lang, "apm.brand")}</p>
+            <p className="whitespace-normal leading-snug text-[11px] font-bold tracking-tight text-zinc-50">{t(lang, "apm.brand")}</p>
             <span className="hidden text-[10px] text-zinc-500 sm:inline">APM</span>
           </div>
           {/* dieu huong fast md–xl (xl+ already has sidebar) */}
@@ -993,7 +993,7 @@ export default function StatsPage() {
                   key={n.id}
                   type="button"
                   onClick={() => go(n.id)}
-                  className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[12px] transition-colors ${
+                  className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[10px] transition-colors ${
                     active ? "bg-[#1c1c22] font-semibold text-zinc-50" : "text-zinc-400 hover:bg-[#16161b] hover:text-zinc-200"
                   }`}
                 >
@@ -1005,7 +1005,7 @@ export default function StatsPage() {
               );
             })}
             <div className="mt-3 border-t border-[#1d1d23] pt-3">
-              <Link href="/" className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[12px] text-zinc-400 hover:bg-[#16161b] hover:text-zinc-200">
+              <Link href="/" className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[10px] text-zinc-400 hover:bg-[#16161b] hover:text-zinc-200">
                 <Crosshair className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
                 {t(lang, "apm.nav.back")}
               </Link>
@@ -1018,7 +1018,7 @@ export default function StatsPage() {
         <main className="min-w-0 flex-1 p-3 sm:p-4">
           {err && !snap && (
             <Panel className="mb-3">
-              <div className="flex items-center gap-2 p-4 text-sm text-rose-300">
+              <div className="flex items-center gap-2 p-4 text-[10.5px] text-rose-300">
                 <TriangleAlert className="h-4 w-4" /> {err}
               </div>
             </Panel>

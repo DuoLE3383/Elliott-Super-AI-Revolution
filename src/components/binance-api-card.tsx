@@ -93,7 +93,7 @@ export function BinanceApiCard({ lang }: { lang: Lang }) {
     <section className="rounded-xl border border-zinc-800/80 bg-[#020617]/70 p-3">
       <div className="flex flex-wrap items-center gap-2">
         <KeyRound className="h-4 w-4 shrink-0 text-amber-400" />
-        <h2 className="text-sm font-semibold text-zinc-100">{t(lang, "bapi.title")}</h2>
+        <h2 className="text-[10.5px] font-semibold text-zinc-100">{t(lang, "bapi.title")}</h2>
         {badge}
       </div>
       <p className="mt-1 text-xs leading-relaxed text-zinc-500">{t(lang, "bapi.sub")}</p>

@@ -36,7 +36,7 @@ function Tile({
         {icon}
         <span className="whitespace-normal leading-snug">{label}</span>
       </p>
-      <p className={`mt-1 whitespace-normal leading-snug text-sm font-bold leading-tight ${valueClass ?? "text-zinc-100"}`}>{value}</p>
+      <p className={`mt-1 whitespace-normal leading-snug text-[10.5px] font-bold leading-tight ${valueClass ?? "text-zinc-100"}`}>{value}</p>
       <p className={`mt-0.5 whitespace-normal leading-snug text-[11px] ${subClass ?? "text-zinc-500"}`}>{sub ?? "—"}</p>
     </div>
   );
@@ -85,7 +85,7 @@ export function WyckoffPanel({ lang, wy, on, sens }: Props) {
       <CardHeader className="pb-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0">
-            <CardTitle className="flex items-center gap-1.5 text-base font-semibold text-zinc-100">
+            <CardTitle className="flex items-center gap-1.5 text-[12px] font-semibold text-zinc-100">
               <Landmark className="h-4 w-4 text-violet-400" />
               {t(lang, "wy.title")}
             </CardTitle>

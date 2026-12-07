@@ -65,7 +65,7 @@ function Donut({ slices, winRate, label, sub, subClass }: {
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center">
           <span
-            className={`font-mono text-sm font-bold ${
+            className={`font-mono text-[10.5px] font-bold ${
               winRate == null ? "text-zinc-600" : winRate >= 50 ? "text-emerald-400" : "text-rose-400"
             }`}
           >
@@ -94,7 +94,7 @@ export function StrategyPies({ lang, pies, n, leverage }: Props) {
     <Card className="border-zinc-800 bg-zinc-900/60">
       <CardHeader className="pb-2">
         <div className="flex flex-wrap items-baseline justify-between gap-1">
-          <CardTitle className="flex items-center gap-1.5 text-base font-semibold text-zinc-100">
+          <CardTitle className="flex items-center gap-1.5 text-[12px] font-semibold text-zinc-100">
             <PieChart className="h-4 w-4 text-zinc-400" />
             {t(lang, "analysis.pies.title")}
           </CardTitle>

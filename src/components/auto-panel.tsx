@@ -765,7 +765,7 @@ const capitalNow = (auto as any)?.balance ?? (auto as any)?.equity ?? auto?.capi
         <Card className="border-[#1e2d4d]/70 bg-[#0a0f1e]/80 h-full">
           <CardHeader className="px-4 pb-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <CardTitle className="flex items-center gap-1.5 text-base font-semibold text-zinc-100">
+              <CardTitle className="flex items-center gap-1.5 text-[12px] font-semibold text-zinc-100">
                 <Bot className="h-4 w-4 text-sky-400" />
                 {t(lang, "auto2.settingsTitle")}
                 {cfg.on && <span className="ml-1 inline-block h-2 w-2 animate-pulse rounded-full bg-emerald-400" aria-hidden />}
@@ -906,7 +906,7 @@ const capitalNow = (auto as any)?.balance ?? (auto as any)?.equity ?? auto?.capi
             {/* ─── TAB AGENT — bo chon ATHENA/HERCULES/ZEUS/OLYMPUS ─── */}
             {tab === "agent" && (
               <div>
-                <h3 className="mb-2 text-[12px] font-bold uppercase tracking-wider text-zinc-300">AI Agents Choice</h3>
+                <h3 className="mb-2 text-[10px] font-bold uppercase tracking-wider text-zinc-300">AI Agents Choice</h3>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                   {AGENTS.map((a) => {
                     const cur = (cfg as any)?.agent || "HERCULES";
@@ -928,8 +928,8 @@ const capitalNow = (auto as any)?.balance ?? (auto as any)?.equity ?? auto?.capi
                             : "border-[#1e2d4d]/70 bg-[#0b1424] hover:border-zinc-600"
                         } ${locked ? "cursor-not-allowed opacity-50" : "cursor-pointer"}`}
                       >
-                        <div className="text-[15px]">{a.icon}</div>
-                        <div className={`mt-0.5 text-[12px] font-bold ${active ? "text-emerald-300" : "text-zinc-200"}`}>
+                        <div className="text-[11px]">{a.icon}</div>
+                        <div className={`mt-0.5 text-[10px] font-bold ${active ? "text-emerald-300" : "text-zinc-200"}`}>
                           {a.id}{locked ? " 🔒" : ""}
                         </div>
                         <div className="text-[10px] text-zinc-500">{a.desc}</div>
@@ -1016,15 +1016,15 @@ const capitalNow = (auto as any)?.balance ?? (auto as any)?.equity ?? auto?.capi
                         <div className="mt-2 grid grid-cols-3 gap-2 text-center">
                         <div className="rounded-lg bg-zinc-900 p-2">
                           <div className="text-xs text-zinc-500">Open Margin</div>
-                          <div className="font-mono text-sm font-bold text-white">${tot.entry.toFixed(2)}</div>
+                          <div className="font-mono text-[10.5px] font-bold text-white">${tot.entry.toFixed(2)}</div>
                         </div>
                         <div className="rounded-lg bg-zinc-900 p-2">
                           <div className="text-xs text-zinc-500">% PNL</div>
-                          <div className={`font-mono text-sm font-bold ${up ? "text-emerald-400" : "text-rose-400"}`}>{up ? "+" : ""}{pct.toFixed(2)}%</div>
+                          <div className={`font-mono text-[10.5px] font-bold ${up ? "text-emerald-400" : "text-rose-400"}`}>{up ? "+" : ""}{pct.toFixed(2)}%</div>
                         </div>
                         <div className="rounded-lg bg-zinc-900 p-2">
                           <div className="text-xs text-zinc-500">$ PNL</div>
-                          <div className={`font-mono text-sm font-bold ${up ? "text-emerald-400" : "text-rose-400"}`}>{up ? "+" : ""}${tot.pnl.toFixed(2)}</div>
+                          <div className={`font-mono text-[10.5px] font-bold ${up ? "text-emerald-400" : "text-rose-400"}`}>{up ? "+" : ""}${tot.pnl.toFixed(2)}</div>
                         </div>
                       </div>
                     </div>
