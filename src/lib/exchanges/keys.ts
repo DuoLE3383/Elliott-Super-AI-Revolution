@@ -1,9 +1,10 @@
-// ─── exchanges/keys — key API theo san (server-only) ─────────────────────────
-// Mo hinh y het binance-keys.ts nhung mo rong CHO TUNG SAN: mot file JSON duy
-// nhat $DATA_DIR/venue-keys.json chua { bybit, okx, mexc }. Env la fallback:
+// ─── exchanges/keys — per-venue API keys (server-only) ─────────────────────
+// Same model as binance-keys.ts but extended PER VENUE: a single JSON file
+// $DATA_DIR/venue-keys.json holds { bybit, okx, mexc }. Env vars are the
+// fallback:
 //   BYBIT_API_KEY/BYBIT_API_SECRET, OKX_API_KEY/OKX_API_SECRET/OKX_API_PASSPHRASE,
 //   MEXC_API_KEY/MEXC_API_SECRET.
-// Secret KHONG BAO GIO tra ve client — status only masked key.
+// Secrets are NEVER returned to the client — status only exposes a masked key.
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from "fs";
 import { DATA_DIR, dataFile } from "../data-dir";
@@ -42,7 +43,7 @@ function writeStore(st: VenueKeyStore): void {
       /* best effort */
     }
   } catch {
-    /* DATA_DIR khong ghi duoc — key chi song qua env */
+    /* DATA_DIR not writable — keys only live via env */
   }
 }
 
@@ -53,12 +54,12 @@ const ENV_NAMES: Record<VenueId, { key: string; secret: string; passphrase?: str
 };
 
 function keyFormatOk(id: VenueId, key: string): boolean {
-  if (id === "okx") return key.length >= 24 && key.length <= 64; // OKX key 32-36 ky tu thuong
+  if (id === "okx") return key.length >= 24 && key.length <= 64; // OKX keys are usually 32-36 chars
   if (id === "mexc") return /^[A-Za-z0-9_-]{24,64}$/.test(key);
   return /^[A-Za-z0-9_-]{24,80}$/.test(key); // bybit
 }
 
-/** Key hieu dung cua 1 san: store (panel) truoc → env → not co. */
+/** Effective keys of one venue: store (panel) first → env → none. */
 export function venueKeys(id: VenueId): VenueKeys | null {
   const st = readStore()[id];
   if (st && keyFormatOk(id, st.apiKey) && st.apiSecret.length >= 16) {
@@ -91,7 +92,7 @@ export function saveVenueKeys(id: VenueId, apiKey: string, apiSecret: string, pa
 export function clearVenueKeys(id: VenueId): void {
   const st = readStore();
   st[id] = { apiKey: "cleared", apiSecret: "cleared", updatedAt: new Date().toISOString() };
-  writeStore(st); // "cleared" khong pass keyFormatOk → venueKeys() ve null/env
+  writeStore(st); // "cleared" fails keyFormatOk → venueKeys() falls back to env/none
 }
 
 export function venueStatusOf(id: VenueId, label: string): VenueStatus {

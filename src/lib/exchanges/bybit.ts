@@ -1,9 +1,9 @@
-// ─── exchanges/bybit — USDT linear perp (v5) ─────────────────────────────────
-// Sign v5: HMAC_SHA256(secret, timestamp + apiKey + recvWindow + payload) hex.
+// ─── exchanges/bybit — USDT linear perp (v5) ────────────────────────────────
+// v5 signing: HMAC_SHA256(secret, timestamp + apiKey + recvWindow + payload) hex.
 //   GET  → payload = query string; POST → payload = raw JSON body.
 // Headers: X-BAPI-API-KEY / X-BAPI-TIMESTAMP / X-BAPI-RECV-WINDOW / X-BAPI-SIGN.
-// Symbol: giong Binance (BTCUSDT). One-way mode: LONG = Buy, SHORT = Sell,
-// close = side nguoc + reduceOnly.
+// Symbols match Binance (BTCUSDT). One-way mode: LONG = Buy, SHORT = Sell,
+// close = opposite side + reduceOnly.
 
 import { createHmac } from "crypto";
 import type { VenueAdapter, VenueBalance, VenueKeys, VenueOrderResult, VenueStatus, VenueSymbolFilter, VenueTestResult } from "./types";
@@ -124,7 +124,7 @@ export const bybitAdapter: VenueAdapter = {
       const lev = String(Math.max(1, Math.min(125, Math.round(leverage))));
       await req("POST", "/v5/position/set-leverage", {}, { category: "linear", symbol, buyLeverage: lev, sellLeverage: lev });
     } catch {
-      /* ignore — market order van chay voi lev hien co */
+      /* ignore — market order still runs with the current leverage */
     }
   },
   async marketOrder(symbol: string, side: "BUY" | "SELL", qty: number, opts?: { reduceOnly?: boolean }): Promise<VenueOrderResult> {

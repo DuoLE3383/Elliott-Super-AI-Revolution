@@ -1,6 +1,6 @@
-// ─── exchanges/index — registry adapter theo sàn (server-only) ──────────────
-// Giai đoạn 2 wire engine: thay import trực tiếp binance-live bằng
-// getVenue(book.venue) — engine chỉ cần biết VenueId.
+// ─── exchanges/index — per-venue adapter registry (server-only) ────────────
+// Phase 2 engine wiring: replace the direct binance-live import with
+// getVenue(book.venue) — the engine only needs to know the VenueId.
 
 import type { VenueAdapter, VenueId, VenueStatus } from "./types";
 import { bybitAdapter } from "./bybit";

@@ -1,19 +1,20 @@
-// ─── exchanges/types — hop dong chung cho moi san (venue adapter) ────────────
-// Muc tieu 0.7.x: moi san (Binance hien tai + Bybit/OKX/MEXC moi) chay duoc
-// CUNG mot lo ham: read balance, set leverage, dat MARKET order, quy doi qty.
-// Engine chi biet VenueId — adapter lo phan rieng (ky lệnh, map symbol, lot).
+// ─── exchanges/types — shared contract for every venue (adapter layer) ─────
+// Goal 0.7.x: every venue (Binance today + Bybit/OKX/MEXC next) runs the SAME
+// set of functions: read balance, set leverage, place MARKET order, normalize
+// qty. The engine only knows VenueId — the adapter hides venue specifics
+// (order signing, symbol mapping, lot rules).
 //
-// GIAI DOAN 1 (dry-run foundation): cac adapter NAY CHUA duoc engine goi —
-// chung la nen tang de giai doan 2 wire vao engine. LIVE van chi qua
-// binance-live cho toi khi tung san duoc test dry-run + bat co rieng.
+// PHASE 1 (dry-run foundation): these adapters are NOT called by the engine
+// yet — they are the foundation for wiring in phase 2. LIVE still goes through
+// binance-live until each venue passes dry-run testing behind its own flag.
 
 export type VenueId = "bybit" | "okx" | "mexc";
 
 export interface VenueSymbolFilter {
-  stepSize: number; // buoc qty toi thieu (lot)
-  tickSize: number; // buoc gia
+  stepSize: number; // minimum qty step (lot)
+  tickSize: number; // price step
   minNotional: number; // USDT
-  /** OKX: gia tri 1 contract (ctVal) — qty(co tin) = qty co so / ctVal. 1 voi cac san khac. */
+  /** OKX: value of 1 contract (ctVal) — base qty = contracts * ctVal. 1 elsewhere. */
   contractValue?: number;
 }
 
@@ -55,8 +56,8 @@ export interface VenueStatus {
   lastTest: { at: string; ok: boolean; note: string } | null;
 }
 
-/** Moi san hien thuc bo interface nay — cung ten ham voi cac phan cua
- *  binance-live de giai doan wire vao engine la thay tham so, khong doi logic. */
+/** Every venue implements this interface — same function names as the
+ *  binance-live parts so phase-2 wiring is a parameter swap, no logic change. */
 export interface VenueAdapter {
   id: VenueId;
   label: string;

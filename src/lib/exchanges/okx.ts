@@ -1,8 +1,8 @@
-// ─── exchanges/okx — USDT SWAP (v5) ──────────────────────────────────────────
-// Sign: base64(HMAC_SHA256(secret, timestamp + method + requestPath[+query] + body)).
+// ─── exchanges/okx — USDT SWAP (v5) ────────────────────────────────────────
+// Signing: base64(HMAC_SHA256(secret, timestamp + method + requestPath[+query] + body)).
 // Headers: OK-ACCESS-KEY / OK-ACCESS-SIGN / OK-ACCESS-TIMESTAMP (ISO) / OK-ACCESS-PASSPHRASE.
-// Symbol map: BTCUSDT → BTC-USDT-SWAP. qty co so (coin) → sz contract = qty / ctVal.
-// Net mode (khong posSide): LONG = buy, SHORT = sell, close = nguoc chieu + reduceOnly true.
+// Symbol map: BTCUSDT → BTC-USDT-SWAP. base qty (coin) → sz contracts = qty / ctVal.
+// Net mode (no posSide): LONG = buy, SHORT = sell, close = opposite side + reduceOnly true.
 
 import { createHmac } from "crypto";
 import type { VenueAdapter, VenueBalance, VenueKeys, VenueOrderResult, VenueStatus, VenueSymbolFilter, VenueTestResult } from "./types";
@@ -13,7 +13,7 @@ const HOST = (): string => {
   return /^https?:\/\//.test(raw) ? raw : "https://www.okx.com";
 };
 
-/** BTCUSDT → BTC-USDT-SWAP. Tra null neu khong duoi dang *USDT. */
+/** BTCUSDT → BTC-USDT-SWAP. Returns null unless the symbol ends with USDT. */
 export function okxInstId(symbol: string): string | null {
   if (!symbol.endsWith("USDT")) return null;
   return `${symbol.slice(0, -4)}-USDT-SWAP`;
@@ -135,7 +135,7 @@ export const okxAdapter: VenueAdapter = {
   async marketOrder(symbol: string, side: "BUY" | "SELL", qty: number, opts?: { reduceOnly?: boolean }): Promise<VenueOrderResult> {
     try {
       const instId = okxInstId(symbol);
-      if (!instId) return { ok: false, note: `symbol ${symbol} khong map sang OKX SWAP` };
+      if (!instId) return { ok: false, note: `symbol ${symbol} does not map to an OKX SWAP instrument` };
       const f = await this.symbolFilter(symbol);
       const ctVal = f?.contractValue ?? 1;
       const lotSz = f?.stepSize ?? 1;

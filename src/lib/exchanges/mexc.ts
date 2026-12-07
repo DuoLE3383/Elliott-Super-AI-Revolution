@@ -1,11 +1,11 @@
 // ─── exchanges/mexc — USDT futures (contract API v1) ────────────────────────
-// Sign: HMAC_SHA256(secret, apiKey + reqTime + paramString) hex.
-//   GET  → paramString = path + "?" + query sort theo key (gồm timestamp).
-//   POST → paramString = path + JSON body (gồm timestamp); body fetch = phần sau path.
+// Signing: HMAC_SHA256(secret, apiKey + reqTime + paramString) hex.
+//   GET  → paramString = path + "?" + query sorted by key (includes timestamp).
+//   POST → paramString = path + JSON body (includes timestamp); fetch body = the part after path.
 // Headers: ApiKey / Request-Time / Signature.
-// Symbol map: BTCUSDT → BTC_USDT. qty (coin) → vol contract = qty / contractSize.
+// Symbol map: BTCUSDT → BTC_USDT. qty (coin) → vol contracts = qty / contractSize.
 // Side enum: 1=OpenLong 2=CloseShort 3=OpenShort 4=CloseLong. Type 5 = market.
-// LƯU Ý (phase 3): signing cần verify với key thật trước khi bật LIVE.
+// NOTE (phase 3): signing must be verified with real keys before enabling LIVE.
 
 import { createHmac } from "crypto";
 import type { VenueAdapter, VenueBalance, VenueKeys, VenueOrderResult, VenueStatus, VenueSymbolFilter, VenueTestResult } from "./types";
@@ -16,7 +16,7 @@ const HOST = (): string => {
   return /^https?:\/\//.test(raw) ? raw : "https://contract.mexc.com";
 };
 
-/** BTCUSDT → BTC_USDT. Trả null nếu không dạng *USDT. */
+/** BTCUSDT → BTC_USDT. Returns null unless the symbol ends with USDT. */
 export function mexcSymbol(symbol: string): string | null {
   if (!symbol.endsWith("USDT")) return null;
   return `${symbol.slice(0, -4)}_USDT`;
@@ -72,7 +72,7 @@ interface Filter {
 let instCache: { at: number; map: Map<string, Filter> } | null = null;
 const INST_TTL = 12 * 60 * 60_000;
 
-/** Public endpoint — không cần key. size = giá trị 1 contract, priceUnit = tick. */
+/** Public endpoint — no keys required. size = value of 1 contract, priceUnit = tick. */
 async function mexcFilter(symbol: string): Promise<VenueSymbolFilter | null> {
   const sym = mexcSymbol(symbol);
   if (!sym) return null;
@@ -153,13 +153,13 @@ export const mexcAdapter: VenueAdapter = {
       if (!sym) return;
       await req("POST", "/api/v1/private/position/change_leverage", {}, { symbol: sym, leverage: Math.max(1, Math.min(125, Math.round(leverage))), openType: 2 });
     } catch {
-      /* ignore — market order vẫn chạy với lev hiện có */
+      /* ignore — market order still runs with the current leverage */
     }
   },
   async marketOrder(symbol: string, side: "BUY" | "SELL", qty: number, opts?: { reduceOnly?: boolean }): Promise<VenueOrderResult> {
     try {
       const sym = mexcSymbol(symbol);
-      if (!sym) return { ok: false, note: `symbol ${symbol} không map sang MEXC futures` };
+      if (!sym) return { ok: false, note: `symbol ${symbol} does not map to MEXC futures` };
       const f = await mexcFilter(symbol);
       const ctVal = f?.contractValue ?? 1;
       // side enum: 1=OpenLong 2=CloseShort 3=OpenShort 4=CloseLong
