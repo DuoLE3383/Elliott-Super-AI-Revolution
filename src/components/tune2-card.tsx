@@ -129,11 +129,12 @@ export function Tune2Card({ lang, onBcfgApplied, pushToast }: Props) {
     : null;
 
   return (
-    <section className="rounded-2xl border border-violet-900/50 bg-gradient-to-b from-[#120f22]/80 to-[#0a0f1e]/90 p-4">
+    <section className="rounded-lg border border-violet-900/50 bg-gradient-to-b from-[#120f22]/80 to-[#0a0f1e]/90 p-2.5">
+      {/* AUTOSLIM */}
       {/* header */}
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-violet-700/50 bg-violet-950/40">
+          <span className="flex h-6 w-6 items-center justify-center rounded-md border border-violet-700/50 bg-violet-950/40">
             <SlidersHorizontal className="h-4 w-4 text-violet-400" />
           </span>
           <div>

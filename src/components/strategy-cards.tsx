@@ -78,7 +78,7 @@ function CardSpark({ equity, color }: { equity: EquityPoint[] | undefined; color
   const pts = (equity ?? []).map((p) => p.capital).slice(-40);
   if (pts.length < 2) {
     return (
-      <svg viewBox="0 0 200 36" className="h-9 w-full" aria-hidden>
+      <svg viewBox="0 0 200 36" className="h-5 w-full" aria-hidden>
         <path d="M2,26 L198,26" stroke={color} strokeOpacity="0.22" strokeWidth="1.4" strokeDasharray="4 4" fill="none" />
       </svg>
     );
@@ -95,7 +95,7 @@ function CardSpark({ equity, color }: { equity: EquityPoint[] | undefined; color
     })
     .join(" ");
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="h-9 w-full" aria-hidden>
+    <svg viewBox={`0 0 ${W} ${H}`} className="h-5 w-full" aria-hidden>
       <path d={`${d} L${W},${H} L0,${H} Z`} fill={color} fillOpacity="0.13" />
       <path d={d} fill="none" stroke={color} strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" />
     </svg>
@@ -268,11 +268,12 @@ export function StrategyCards({ lang, cfgOn, onCfgPatch, onCfgToggle, books, onT
   const adviceMap = new Map(advice.map((x) => [x.id, x]));
 
   return (
-    <section className="rounded-2xl border border-[#1e2d4d]/70 bg-[#0a0f1e]/80 p-4">
+    <section className="rounded-lg border border-[#1e2d4d]/70 bg-[#0a0f1e]/80 p-2.5">
+      {/* AUTOSLIM: card nho giong /desk */}
       {/* section header — icon + title + legend + Auto-Flip */}
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-sky-700/50 bg-sky-950/40">
+          <span className="flex h-6 w-6 items-center justify-center rounded-md border border-sky-700/50 bg-sky-950/40">
             {/* crosshair */}
             <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden>
               <circle cx="12" cy="12" r="7.5" fill="none" stroke="#38bdf8" strokeWidth="1.6" />
@@ -281,10 +282,10 @@ export function StrategyCards({ lang, cfgOn, onCfgPatch, onCfgToggle, books, onT
             </svg>
           </span>
           <div>
-            <h2 className="text-[15px] font-bold leading-tight text-white">
+            <h2 className="text-[12px] font-bold leading-tight text-white">
               Strategy Status
             </h2>
-            <p className="text-[11px] leading-tight text-zinc-500">
+            <p className="text-[10px] leading-tight text-zinc-500">
               Four strategies — one intelligent engine
             </p>
           </div>
@@ -315,7 +316,7 @@ export function StrategyCards({ lang, cfgOn, onCfgPatch, onCfgToggle, books, onT
       </div>
 
       {/* 4 card chien luoc */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         {SPECS.map((spec) => {
           const st = statsOf(spec.id);
           const on = isOn(spec.id);
@@ -324,17 +325,17 @@ export function StrategyCards({ lang, cfgOn, onCfgPatch, onCfgToggle, books, onT
           return (
             <article
               key={spec.id}
-              className={`group relative flex flex-col overflow-hidden rounded-xl border bg-gradient-to-b from-[#101a30]/90 via-[#0c1424]/90 to-[#0a0f1e] p-3.5 transition-colors ${spec.border}`}
+              className={`group relative flex flex-col overflow-hidden rounded-lg border bg-gradient-to-b from-[#101a30]/90 via-[#0c1424]/90 to-[#0a0f1e] p-2 transition-colors ${spec.border}`}
               style={{ boxShadow: on ? `0 0 18px ${spec.accent}22` : undefined }}
             >
               {/* header card: badge chu + ten + pill trang thai */}
               <div className="flex items-start justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-2">
-                  <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border font-mono text-[12px] font-black ${spec.badge}`}>
+                  <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border font-mono text-[10px] font-black ${spec.badge}`}>
                     {spec.letter}
                   </span>
                   <div className="min-w-0">
-                    <h3 className={`whitespace-normal leading-snug text-[13px] font-bold leading-tight ${spec.title}`}>{spec.name}</h3>
+                    <h3 className={`whitespace-normal leading-snug text-[11px] font-bold leading-tight ${spec.title}`}>{spec.name}</h3>
                     <p className="whitespace-normal leading-snug text-[10px] leading-tight text-zinc-500" title={spec.sub}>{spec.sub}</p>
                   </div>
                 </div>
@@ -391,7 +392,7 @@ export function StrategyCards({ lang, cfgOn, onCfgPatch, onCfgToggle, books, onT
                     size="sm"
                     variant="outline"
                     onClick={() => onCfgToggle(!cfgOn)}
-                    className={`h-8 w-full rounded-lg text-[11px] font-bold ${
+                    className={`h-7 w-full rounded-md text-[10px] font-bold ${
                       cfgOn
                         ? "border-rose-700/70 bg-rose-950/20 text-rose-300 hover:bg-rose-950/40"
                         : "border-emerald-600/70 bg-emerald-950/20 text-emerald-300 hover:bg-emerald-950/40"
@@ -405,7 +406,7 @@ export function StrategyCards({ lang, cfgOn, onCfgPatch, onCfgToggle, books, onT
                     size="sm"
                     variant="outline"
                     onClick={() => void toggleBook({ [spec.id]: !on } as { a?: boolean; c?: boolean })}
-                    className={`h-8 w-full rounded-lg text-[11px] font-bold ${
+                    className={`h-7 w-full rounded-md text-[10px] font-bold ${
                       on
                         ? "border-rose-700/70 bg-rose-950/20 text-rose-300 hover:bg-rose-950/40"
                         : "border-emerald-600/70 bg-emerald-950/20 text-emerald-300 hover:bg-emerald-950/40"
@@ -423,7 +424,7 @@ export function StrategyCards({ lang, cfgOn, onCfgPatch, onCfgToggle, books, onT
 
       {/* trang thai live — mot dong ngan */}
       {liveOn && (
-        <p className="mt-3 rounded-lg border border-emerald-800/60 bg-emerald-950/30 px-3 py-1.5 text-[11px] text-emerald-300">
+        <p className="mt-2 rounded-lg border border-emerald-800/60 bg-emerald-950/30 px-3 py-1 text-[11px] text-emerald-300">
           {t(lang, "strat.liveOn")}
         </p>
       )}
