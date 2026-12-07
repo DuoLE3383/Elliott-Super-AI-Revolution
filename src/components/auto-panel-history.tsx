@@ -14,7 +14,7 @@ export function AutoHistory(props: any) {
     <Card className="border-[#1e2d4d]/70 bg-[#0a0f1e]/80 mt-4">
       <CardHeader className="px-4 pb-2">
         <div className="flex items-center justify-between gap-2">
-          <CardTitle className="flex items-center gap-1.5 text-base font-semibold text-zinc-100">
+          <CardTitle className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-zinc-300">{/* AUTOCOL4 */}
             {/* list icon — kieu mockup */}
             <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden>
               <path d="M8 6 H21 M8 12 H21 M8 18 H21" stroke="#38bdf8" strokeWidth="2" strokeLinecap="round" />

@@ -438,13 +438,13 @@ export default function AutoPage() {
           onLiveNote={(ok, note) => pushToastRef.current({ kind: ok ? "success" : "error", text: note })}
         />
 
-        <main className="flex min-h-0 flex-1 flex-col gap-2.5 px-2 py-2.5 sm:px-3 xl:h-[calc(100dvh-96px)] xl:overflow-hidden">
+        <main className="flex min-h-0 flex-1 flex-col gap-2.5 px-2 py-2.5 sm:px-3 lg:h-[calc(100dvh-96px)] lg:overflow-hidden">{/* AUTOCOL4-MAIN */}
           <div className="shrink-0 space-y-2.5">
             {apiCardOpen && <BinanceApiCard lang={lang} />}
             <CommandBrief dryOn={cfg.on} liveOn={liveOn} />
           </div>
 
-          <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] gap-2.5 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">{/* AUTOCOL2 AUTOCOL3-RATIO */}
+          <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] gap-2.5 lg:grid-cols-2">{/* AUTOCOL2 AUTOCOL4-RATIO */}
           <div className="flex min-h-0 flex-col gap-2.5 overflow-y-auto desk-scroll">{/* AUTOCOL2-L AUTOCOL3-SLOT */}
             <div ref={setHistorySlot} className="shrink-0" />
           <div className="shrink-0">{/* FLOW1COL */}
@@ -468,7 +468,7 @@ export default function AutoPage() {
           </div>
 
           </div>{/* AUTOCOL2-L-END */}
-          <div className="min-h-0 overflow-y-auto rounded-md border border-white/10 bg-black/70 p-2.5 desk-scroll">{/* AUTOCOL2-R */}
+          <div className="min-h-0 overflow-y-auto rounded-md border border-white/10 bg-black/70 p-2.5 desk-scroll lg:[zoom:0.85]">{/* AUTOCOL2-R AUTOCOL4-ZOOM */}
               <AutoPanel
                 lang={lang}
                 pairs={allPairs}
