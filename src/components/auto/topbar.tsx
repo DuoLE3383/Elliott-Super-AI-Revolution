@@ -117,7 +117,7 @@ export function AutoTopbar({ liveOn, dryOn, breadth, notifCount = 0, onStartAll,
   const connected = binance?.configured === true;
 
   return (
-    <header className="sticky top-9 z-30 border-b border-[#1e2d4d]/70 bg-[#060a14]/90 backdrop-blur">
+    <header className="sticky top-9 z-30 border-b border-white/10 bg-black/70 backdrop-blur">
       <div className="flex flex-wrap items-center gap-2 px-3 py-2.5 sm:px-5">
         {/* mobile: back + ten gon */}
         <Button
@@ -165,7 +165,7 @@ export function AutoTopbar({ liveOn, dryOn, breadth, notifCount = 0, onStartAll,
         <span className="hidden h-7 w-px bg-[#1e2d4d] sm:block" aria-hidden />
 
         {/* Mode: LIVE / DRY-RUN — nut that: liveStart/liveStop qua /api/engine */}
-        <div className="flex items-center gap-1.5 rounded-xl border border-[#24365c] bg-[#0b1424] px-2 py-1.5">
+        <div className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-black/60 px-2 py-1.5">
           <span className="hidden text-[10px] font-semibold uppercase tracking-wide text-zinc-500 sm:block">Mode</span>
           <button
             type="button"
@@ -211,7 +211,7 @@ export function AutoTopbar({ liveOn, dryOn, breadth, notifCount = 0, onStartAll,
         </div>
 
         {/* Session */}
-        <span className="hidden items-center gap-1.5 rounded-lg border border-[#24365c] bg-[#0b1424] px-2.5 py-1.5 text-[11px] font-medium text-zinc-300 md:flex">
+        <span className="hidden items-center gap-1.5 rounded-lg border border-white/10 bg-black/60 px-2.5 py-1.5 text-[11px] font-medium text-zinc-300 md:flex">
           <Globe className="h-3.5 w-3.5 text-sky-400" aria-hidden />
           Asia
           <ChevronDown className="h-3 w-3 text-zinc-500" aria-hidden />
@@ -249,7 +249,7 @@ export function AutoTopbar({ liveOn, dryOn, breadth, notifCount = 0, onStartAll,
 
         {/* chuong — trang thai telegram/engine */}
         <span
-          className="relative hidden h-9 w-9 items-center justify-center rounded-xl border border-[#24365c] bg-[#0b1424] text-zinc-400 sm:flex"
+          className="relative hidden h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-black/60 text-zinc-400 sm:flex"
           title="Telegram notifications — configure in the More tab"
           aria-hidden
         >

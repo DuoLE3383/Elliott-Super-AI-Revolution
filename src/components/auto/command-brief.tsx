@@ -98,25 +98,25 @@ export function CommandBrief({ dryOn, liveOn }: { dryOn: boolean; liveOn: boolea
 
   const stateStyle =
     brief.state === "running"
-      ? "border-emerald-800/60 bg-emerald-950/20"
+      ? "border-emerald-500/25 bg-black/70"
       : brief.state === "waiting"
-        ? "border-amber-800/60 bg-amber-950/15"
+        ? "border-amber-500/25 bg-black/70"
         : brief.state === "stopped"
-          ? "border-zinc-700/60 bg-zinc-950/40"
-          : "border-rose-800/60 bg-rose-950/15";
+          ? "border-white/10 bg-black/70"
+          : "border-rose-500/30 bg-black/70";
 
   return (
-    <section className={`rounded-lg border px-3 py-1.5 ${stateStyle}`} aria-live="polite">
-      {/* AUTOSLIM: 1 dong giong /desk */}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+    <section className={`rounded-md border px-3 py-1.5 ${stateStyle}`} aria-live="polite">
+      {/* DESK2: 1 thanh duy nhat, khong wrap, palette /desk */}
+      <div className="flex items-center gap-x-3 overflow-hidden">
         {brief.state === "unavailable" ? <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-400" /> : brief.state === "stopped" ? <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-zinc-400" /> : <Activity className="h-3.5 w-3.5 shrink-0 text-emerald-400" />}
-        <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-zinc-300">CMD</span>
-        <span className="rounded border border-white/10 px-1 py-px font-mono text-[9px] uppercase text-zinc-500">{liveOn ? "LIVE" : "DRY-RUN"} · {brief.state}</span>
-        <span className="min-w-0 flex-1 truncate text-[11px] text-zinc-400" title={brief.attention}>{loading ? "Loading engine state..." : brief.attention}</span>
-        <span className="font-mono text-[10px] text-zinc-500">RISK {opens.length > 0 ? `${opens.length}·${firstOpen?.symbol ?? ""} ${firstOpen?.side ?? ""}` : "clear"}</span>
-        <span className="font-mono text-[10px] text-zinc-500">NEXT {relativeTime(engine?.cycle?.nextAt ?? null)}</span>
-        <span className="hidden font-mono text-[10px] text-zinc-500 lg:inline" title={engine?.llmLast?.reason}>GATE {engine?.llmLast ? `${engine.llmLast.verdict}·${ageLabel(engine.llmLast.at)}` : "—"}</span>
-        <span className="hidden font-mono text-[10px] text-zinc-500 xl:inline">W {engine?.workers ? `${engine.workers.pool}${engine.workers.bundled ? "b" : ""}` : "—"}</span>
+        <span className="shrink-0 text-[10px] font-bold uppercase tracking-[0.14em] text-zinc-300">CMD</span>
+        <span className="shrink-0 rounded border border-white/10 px-1 py-px font-mono text-[9px] uppercase text-zinc-400">{liveOn ? "LIVE" : "DRY-RUN"} · {brief.state}</span>
+        <span className="min-w-0 flex-1 truncate text-[11px] text-zinc-300" title={brief.attention}>{loading ? "Loading engine state..." : brief.attention}</span>
+        <span className="shrink-0 font-mono text-[10px] text-zinc-400">RISK {opens.length > 0 ? `${opens.length}·${firstOpen?.symbol ?? ""} ${firstOpen?.side ?? ""}` : "clear"}</span>
+        <span className="shrink-0 font-mono text-[10px] text-zinc-400">NEXT {relativeTime(engine?.cycle?.nextAt ?? null)}</span>
+        <span className="hidden shrink-0 font-mono text-[10px] text-zinc-400 sm:inline" title={engine?.llmLast?.reason}>GATE {engine?.llmLast ? `${engine.llmLast.verdict}·${ageLabel(engine.llmLast.at)}` : "—"}</span>
+        <span className="hidden shrink-0 font-mono text-[10px] text-zinc-400 sm:inline">W {engine?.workers ? `${engine.workers.pool}${engine.workers.bundled ? "b" : ""}` : "—"}</span>
         <Button type="button" size="sm" variant="ghost" onClick={() => void load()} disabled={refreshing} className="h-5 shrink-0 px-1.5 text-zinc-500 hover:text-zinc-200" aria-label="Refresh command brief">
           <RefreshCw className={`h-3 w-3 ${refreshing ? "animate-spin" : ""}`} />
         </Button>

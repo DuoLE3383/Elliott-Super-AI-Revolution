@@ -268,7 +268,8 @@ export function StrategyCards({ lang, cfgOn, onCfgPatch, onCfgToggle, books, onT
   const adviceMap = new Map(advice.map((x) => [x.id, x]));
 
   return (
-    <section className="rounded-lg border border-[#1e2d4d]/70 bg-[#0a0f1e]/80 p-2.5">
+    <section className="rounded-md border border-white/10 bg-black/70 p-2.5">
+      {/* DESK2 */}
       {/* AUTOSLIM: card nho giong /desk */}
       {/* section header — icon + title + legend + Auto-Flip */}
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
@@ -298,14 +299,14 @@ export function StrategyCards({ lang, cfgOn, onCfgPatch, onCfgToggle, books, onT
             <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-rose-500" /> Stopped</span>
           </div>
           {/* Auto-Flip toggle — cfg.autoFlip that; ✦ + help "?" kieu mockup */}
-          <div className="flex items-center gap-1.5 rounded-full border border-[#24365c] bg-[#0b1424] pl-2 pr-1 py-1">
+          <div className="flex items-center gap-1.5 rounded-full border border-white/10 bg-black/60 pl-2 pr-1 py-1">
             <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden>
               <path d="M12 2 L13.7 8.3 L20 6.5 L15.6 11.2 L20 16 L13.7 14.9 L12 21 L10.3 14.9 L4 16 L8.4 11.2 L4 6.5 L10.3 8.3 Z" fill="#22d3ee" fillOpacity="0.85" />
             </svg>
             <span className="text-[10px] font-semibold uppercase tracking-wide text-zinc-400">Auto-Flip</span>
             <AutoFlipSwitch lang={lang} onCfgPatch={onCfgPatch} />
             <span
-              className="flex h-4 w-4 items-center justify-center rounded-full border border-[#2c4270] text-[9px] font-bold text-zinc-500"
+              className="flex h-4 w-4 items-center justify-center rounded-full border border-white/15 text-[9px] font-bold text-zinc-500"
               title={t(lang, "auto.flip.tip", { s: 0, a: "0", c: "0" })}
               aria-hidden
             >
@@ -325,7 +326,7 @@ export function StrategyCards({ lang, cfgOn, onCfgPatch, onCfgToggle, books, onT
           return (
             <article
               key={spec.id}
-              className={`group relative flex flex-col overflow-hidden rounded-lg border bg-gradient-to-b from-[#101a30]/90 via-[#0c1424]/90 to-[#0a0f1e] p-2 transition-colors ${spec.border}`}
+              className={`group relative flex flex-col overflow-hidden rounded-md border border-white/10 bg-black/60 p-2 transition-colors ${spec.border}`}
               style={{ boxShadow: on ? `0 0 18px ${spec.accent}22` : undefined }}
             >
               {/* header card: badge chu + ten + pill trang thai */}

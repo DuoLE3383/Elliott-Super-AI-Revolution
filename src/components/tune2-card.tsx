@@ -129,7 +129,8 @@ export function Tune2Card({ lang, onBcfgApplied, pushToast }: Props) {
     : null;
 
   return (
-    <section className="rounded-lg border border-violet-900/50 bg-gradient-to-b from-[#120f22]/80 to-[#0a0f1e]/90 p-2.5">
+    <section className="rounded-md border border-white/10 bg-black/70 p-2.5">
+      {/* DESK2 */}
       {/* AUTOSLIM */}
       {/* header */}
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -161,7 +162,7 @@ export function Tune2Card({ lang, onBcfgApplied, pushToast }: Props) {
 
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-[220px_minmax(0,1fr)_240px]">
         {/* 1) card trang thai du lieu */}
-        <div className="flex flex-col justify-center rounded-xl border border-violet-800/50 bg-gradient-to-b from-violet-950/50 to-[#0d1526] p-3.5">
+        <div className="flex flex-col justify-center rounded-md border border-white/10 bg-black/60 p-2.5">
           <span className="mx-auto mb-2 flex h-10 w-10 items-center justify-center rounded-xl border border-violet-600/40 bg-[#0b1424] shadow-[0_0_14px_rgba(139,92,246,0.25)]">
             {/* brain icon */}
             <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden>
@@ -178,7 +179,7 @@ export function Tune2Card({ lang, onBcfgApplied, pushToast }: Props) {
         </div>
 
         {/* 2) bang Strategy | Current RR | Quality Floor | Recommendation */}
-        <div className="overflow-hidden rounded-xl border border-[#1e2d4d]/80 bg-[#0b1222]/80">
+        <div className="overflow-hidden rounded-md border border-white/10 bg-black/60">
           <div className="grid grid-cols-[minmax(0,1.4fr)_0.8fr_1fr_1.3fr] gap-x-2 border-b border-[#1e2d4d]/70 bg-[#0d1526] px-3 py-2 text-[10px] font-bold uppercase tracking-wide text-zinc-500">
             <span>→ Strategy</span>
             <span className="text-right">Current RR</span>
@@ -246,7 +247,7 @@ export function Tune2Card({ lang, onBcfgApplied, pushToast }: Props) {
         </div>
 
         {/* 3) Key Insight */}
-        <div className="flex flex-col justify-center rounded-xl border border-amber-800/40 bg-gradient-to-b from-[#171207]/70 to-[#0d1526] p-3.5">
+        <div className="flex flex-col justify-center rounded-md border border-white/10 bg-black/60 p-2.5">
           <p className="mb-1.5 flex items-center gap-1.5 text-[11px] font-bold text-zinc-200">
             {/* lightbulb */}
             <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden>
