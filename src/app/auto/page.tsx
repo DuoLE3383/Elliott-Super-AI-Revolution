@@ -445,7 +445,7 @@ export default function AutoPage() {
           </div>
 
           <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] gap-2.5 lg:grid-cols-2">{/* AUTOCOL2 AUTOCOL4-RATIO */}
-          <div className="flex min-h-0 flex-col gap-2.5 overflow-y-auto desk-scroll">{/* AUTOCOL2-L AUTOCOL3-SLOT */}
+          <div className="flex min-h-0 flex-col gap-2.5 overflow-y-auto desk-scroll lg:[zoom:0.9]">{/* AUTOCOL2-L AUTOCOL3-SLOT AUTOCOL5 */}
             <div ref={setHistorySlot} className="shrink-0" />
           <div className="shrink-0">{/* FLOW1COL */}
             <StrategyCards
@@ -468,7 +468,7 @@ export default function AutoPage() {
           </div>
 
           </div>{/* AUTOCOL2-L-END */}
-          <div className="min-h-0 overflow-y-auto rounded-md border border-white/10 bg-black/70 p-2.5 desk-scroll lg:[zoom:0.85]">{/* AUTOCOL2-R AUTOCOL4-ZOOM */}
+          <div className="min-h-0 overflow-y-auto rounded-md border border-white/10 bg-black/70 p-2.5 desk-scroll lg:[zoom:0.78]">{/* AUTOCOL2-R AUTOCOL4-ZOOM AUTOCOL5 */}
               <AutoPanel
                 lang={lang}
                 pairs={allPairs}
