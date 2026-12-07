@@ -442,6 +442,8 @@ export default function AutoPage() {
             <CommandBrief dryOn={cfg.on} liveOn={liveOn} />
           </div>
 
+          <div className="grid min-h-0 flex-1 gap-2.5 xl:grid-cols-2">{/* AUTOCOL2 */}
+          <div className="flex min-h-0 flex-col gap-2.5 xl:overflow-y-auto desk-scroll">{/* AUTOCOL2-L */}
           <div className="shrink-0">{/* FLOW1COL */}
             <StrategyCards
               lang={lang}
@@ -462,7 +464,8 @@ export default function AutoPage() {
             />
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto rounded-md border border-white/10 bg-black/70 p-2.5 desk-scroll">{/* FLOW1COL */}
+          </div>{/* AUTOCOL2-L-END */}
+          <div className="min-h-0 overflow-y-auto rounded-md border border-white/10 bg-black/70 p-2.5 desk-scroll">{/* AUTOCOL2-R */}
               <AutoPanel
                 lang={lang}
                 pairs={allPairs}
@@ -480,6 +483,7 @@ export default function AutoPage() {
                 pushToast={pushToast}
               />
             </div>
+          </div>{/* AUTOCOL2-END */}
         </main>
       </div>
 
