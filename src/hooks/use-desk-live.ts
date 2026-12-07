@@ -63,12 +63,19 @@ async function fetchCandles(symbol: string, tf: DeskTF): Promise<Array<Candle>> 
 // stakeAmt, filter methodId=flash) — /api/flash o mot so host tra openRows
 // rut gon thieu field -> the vi the hien E 0.000000 / 1x / $0.0K.
 async function fetchFlashOpens(): Promise<FlashRow[]> {
-  const res = await fetch("/api/autotrade?part=open", { cache: "no-store" });
-  if (res.ok === false) return [];
-  const j: any = await res.json().catch(() => null);
-  const opens: any[] = Array.isArray(j?.opens) ? j.opens : j?.open ? [j.open] : [];
+  // Nguon chinh: /api/flash -> openFull. Du phong: sổ autotrade.
+  const res = await fetch("/api/flash", { cache: "no-store" });
+  if (res.ok) {
+    const j: any = await res.json().catch(() => null);
+    if (Array.isArray(j?.openFull)) return j.openFull as FlashRow[];
+  }
+  const r2 = await fetch("/api/autotrade?part=open", { cache: "no-store" });
+  if (r2.ok === false) return [];
+  const j2: any = await r2.json().catch(() => null);
+  const opens: any[] = Array.isArray(j2?.opens) ? j2.opens : j2?.open ? [j2.open] : [];
   return opens.filter((r) => String(r?.methodId ?? "") === "flash") as FlashRow[];
 }
+
 async function fetchWallet(): Promise<WalletSnap | null> {
   const res = await fetch("/api/flash/wallet", { cache: "no-store" });
   if (res.ok === false) return null;

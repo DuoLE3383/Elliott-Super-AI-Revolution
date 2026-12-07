@@ -2242,7 +2242,7 @@ async function cycleTick(): Promise<void> {
     }
 
     // 3) open the position (DB race-safe — reject while another is open)
-    const existing = await db.autoTrade.findFirst({ where: { status: "open", symbol: best.symbol, interval: best.interval } });
+    const existing = await db.autoTrade.findFirst({ where: { status: "open", symbol: best.symbol, interval: best.interval, OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] } });
     if (existing) {
       v.lastCycleStatus = `${best.symbol} ${best.interval} already has an open position`;
       return;

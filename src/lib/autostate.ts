@@ -367,9 +367,9 @@ export async function readOpenPosition(): Promise<{ open: TradeRow | null; opens
   // Wallet = settled (single source). Never return capitalBefore of an open trade (was 1001.88).
   const _s = await readUnifiedSettled().catch(() => null);
   const settledCap = _s ? _s.balance : null;
-  const row = await db.autoTrade.findFirst({ where: { status: "open" }, orderBy: { createdAt: "desc" } });
+  const row = await db.autoTrade.findFirst({ where: { status: "open", OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] }, orderBy: { createdAt: "desc" } });
   if (row) {
-    const all = await db.autoTrade.findMany({ where: { status: "open" }, orderBy: { createdAt: "desc" } });
+    const all = await db.autoTrade.findMany({ where: { status: "open", OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] }, orderBy: { createdAt: "desc" } });
     return { open: serialize(row), opens: all.map(serialize), pendings, capital: settledCap ?? 1000 };
   }
   // stake/unstake only: never fallback to capitalAfter
