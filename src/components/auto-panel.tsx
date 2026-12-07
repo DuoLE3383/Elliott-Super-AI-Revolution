@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { AutoPositions } from "./auto-panel-positions";
@@ -200,6 +201,8 @@ interface Props {
   syncReady?: boolean;
   onPickPair: (symbol: string, interval: string) => void;
   pushToast: (toast: { kind: "entry" | "flip" | "error" | "warn" | "wy" | "xgb" | "success"; text: string }) => void;
+  /** AUTOCOL3 — DOM node o cot trai /auto; AutoHistory portal vao day neu co, nguoc lai render inline nhu cu */
+  historySlot?: HTMLElement | null;
 }
 
 /** rescan when the snapshot is older than this */
@@ -294,7 +297,7 @@ const TEST_MSG =
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
-export function AutoPanel({ lang, pairs, leverage, onLeverageChange, tickers, settings, cfg, onCfgChange, books, syncReady = true, onPickPair, pushToast }: Props) {
+export function AutoPanel({ lang, pairs, leverage, onLeverageChange, tickers, settings, cfg, onCfgChange, books, syncReady = true, onPickPair, pushToast, historySlot }: Props) {
   // cfg + books NANG LEN TRANG (0.2.97) — mot nguon dung chung voi StrategyCards:
   // START/STOP o card B and switch o panel deu change same 1 state of page.
   const [liveState, setLiveState] = useState<EngineSnap["live"] | null>(null);
@@ -1628,7 +1631,10 @@ const capitalNow = (auto as any)?.balance ?? (auto as any)?.equity ?? auto?.capi
         <OpenPositionsModalLauncher opens={opens} tickers={tickers} capitalNow={capitalNow} roiOf={roiOf} closeNow={closeNow} />
         {/* List cu da thay bang Open Positions modal — cho gon */}
       </div>
-      <AutoHistory auto={auto} capitalNow={capitalNow} cfg={cfg} lang={lang} t={t} auditRes={auditRes} auditBusy={auditBusy} doAudit={doAudit} entryCloseRes={entryCloseRes} entryCloseBusy={entryCloseBusy} doAuditEntryClose={doAuditEntryClose} doResetCapital={doResetCapital} resetOpen={resetOpen} setResetOpen={setResetOpen} resetAmount={resetAmount} setResetAmount={setResetAmount} resetBusy={resetBusy} closedHist={closedHist} sideClass={sideClass} onPickPair={onPickPair} NOISE_BAND={NOISE_BAND} ConfluenceTable={typeof ConfluenceTable !== 'undefined' ? ConfluenceTable : undefined} best={typeof best !== 'undefined' ? best : undefined} flipped={typeof flipped !== 'undefined' ? flipped : undefined} rows={typeof rows !== 'undefined' ? rows : undefined} confluenceMap={typeof confluenceMap !== 'undefined' ? confluenceMap : undefined} TOP_N={typeof TOP_N !== 'undefined' ? TOP_N : undefined} ef={typeof ef !== 'undefined' ? ef : undefined} blockedWhy={typeof blockedWhy !== 'undefined' ? blockedWhy : undefined} probShown={typeof probShown !== 'undefined' ? probShown : undefined} scanning={typeof scanning !== 'undefined' ? scanning : undefined} trainHist={typeof trainHist !== 'undefined' ? trainHist : undefined} bcastSnap={typeof bcastSnap !== 'undefined' ? bcastSnap : undefined} ListChecks={typeof ListChecks !== 'undefined' ? ListChecks : undefined} />
+      {(() => {
+        const historyNode = <AutoHistory auto={auto} capitalNow={capitalNow} cfg={cfg} lang={lang} t={t} auditRes={auditRes} auditBusy={auditBusy} doAudit={doAudit} entryCloseRes={entryCloseRes} entryCloseBusy={entryCloseBusy} doAuditEntryClose={doAuditEntryClose} doResetCapital={doResetCapital} resetOpen={resetOpen} setResetOpen={setResetOpen} resetAmount={resetAmount} setResetAmount={setResetAmount} resetBusy={resetBusy} closedHist={closedHist} sideClass={sideClass} onPickPair={onPickPair} NOISE_BAND={NOISE_BAND} ConfluenceTable={typeof ConfluenceTable !== 'undefined' ? ConfluenceTable : undefined} best={typeof best !== 'undefined' ? best : undefined} flipped={typeof flipped !== 'undefined' ? flipped : undefined} rows={typeof rows !== 'undefined' ? rows : undefined} confluenceMap={typeof confluenceMap !== 'undefined' ? confluenceMap : undefined} TOP_N={typeof TOP_N !== 'undefined' ? TOP_N : undefined} ef={typeof ef !== 'undefined' ? ef : undefined} blockedWhy={typeof blockedWhy !== 'undefined' ? blockedWhy : undefined} probShown={typeof probShown !== 'undefined' ? probShown : undefined} scanning={typeof scanning !== 'undefined' ? scanning : undefined} trainHist={typeof trainHist !== 'undefined' ? trainHist : undefined} bcastSnap={typeof bcastSnap !== 'undefined' ? bcastSnap : undefined} ListChecks={typeof ListChecks !== 'undefined' ? ListChecks : undefined} />;
+        return historySlot ? createPortal(historyNode, historySlot) : historyNode;
+      })()}
     </>
   );
 }

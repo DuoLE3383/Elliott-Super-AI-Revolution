@@ -411,6 +411,8 @@ export default function AutoPage() {
     [router],
   );
 
+  const [historySlot, setHistorySlot] = useState<HTMLElement | null>(null);
+
   const liveOn = engLite?.live?.on === true;
   const breadth = engLite?.wyckoff?.breadth ?? null;
   const opensCount = auto?.opens?.length ?? (auto?.open ? 1 : 0);
@@ -442,8 +444,9 @@ export default function AutoPage() {
             <CommandBrief dryOn={cfg.on} liveOn={liveOn} />
           </div>
 
-          <div className="grid min-h-0 flex-1 gap-2.5 xl:grid-cols-2">{/* AUTOCOL2 */}
-          <div className="flex min-h-0 flex-col gap-2.5 xl:overflow-y-auto desk-scroll">{/* AUTOCOL2-L */}
+          <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] gap-2.5 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">{/* AUTOCOL2 AUTOCOL3-RATIO */}
+          <div className="flex min-h-0 flex-col gap-2.5 overflow-y-auto desk-scroll">{/* AUTOCOL2-L AUTOCOL3-SLOT */}
+            <div ref={setHistorySlot} className="shrink-0" />
           <div className="shrink-0">{/* FLOW1COL */}
             <StrategyCards
               lang={lang}
@@ -481,6 +484,7 @@ export default function AutoPage() {
                 syncReady={booksReady}
                 onPickPair={handlePickPair}
                 pushToast={pushToast}
+                historySlot={historySlot}
               />
             </div>
           </div>{/* AUTOCOL2-END */}
