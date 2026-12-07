@@ -114,6 +114,8 @@ export default function DeskPage() {
   const focus = snap.flow.focusCoin;
   const focusAgent = openAgents.find((a) => a.position?.coin === focus);
   const entry = focusAgent?.position?.entry ?? null;
+  const sl = focusAgent?.position?.slPrice ?? null;
+  const tp = focusAgent?.position?.tpPrice ?? null;
   const dec =
     focusAgent?.position?.dec ?? snap.universe.find((u) => u.sym === focus)?.dec ?? 4;
   const clock = new Date(snap.t).toLocaleTimeString("en-GB", { hour12: false });
@@ -177,7 +179,7 @@ export default function DeskPage() {
               FOCUS {focus} · {snap.flow.focusDir}
             </span>
             <span className="rounded-sm border border-amber-400/30 bg-amber-400/10 px-1.5 py-0.5 text-amber-400">
-              AGENTS OPEN {openAgents.length}
+              AGENTS ACTION {openAgents.length}
             </span>
             {/* DESK-ENGINE-SW — start/stop all engine books, same action as /auto */}
             <EngineSwitch />
@@ -205,6 +207,8 @@ export default function DeskPage() {
               dir={snap.flow.focusDir}
               regime={snap.regime}
               entry={entry}
+              sl={sl}
+              tp={tp}
               agent={focusAgent?.codename ?? null}
             />
           </div>

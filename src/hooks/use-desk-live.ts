@@ -119,12 +119,18 @@ function realPosition(r: FlashRow, marks: Record<string, number>) {
   const mark = marks[sym] ?? entry;
   const mv = entry > 0 && mark > 0 ? (side === "SHORT" ? (entry - mark) / entry : (mark - entry) / entry) : 0;
   const roi = mv * 100 * lev;
+  const slPct = Number(r.slPct ?? 0);
+  const tpPct = Number(r.tpPct ?? 0);
+  const slPrice = entry > 0 && slPct > 0 ? (side === "SHORT" ? entry * (1 + slPct / 100) : entry * (1 - slPct / 100)) : null;
+  const tpPrice = entry > 0 && tpPct > 0 ? (side === "SHORT" ? entry * (1 - tpPct / 100) : entry * (1 + tpPct / 100)) : null;
   return {
     coin: sym.replace(/USDT$/, ""),
     dir: side,
     entry: entry,
     mark: mark,
     dec: decOf(mark || entry),
+    slPrice,
+    tpPrice,
     lev: lev,
     sizeUsd: margin * lev,
     marginUsd: margin,

@@ -29,6 +29,8 @@ export function PriceChart({
   dir,
   regime,
   entry,
+  sl,
+  tp,
   agent,
 }: {
   candles: Candle[];
@@ -37,6 +39,8 @@ export function PriceChart({
   dir: Direction;
   regime: Regime;
   entry: number | null;
+  sl: number | null;
+  tp: number | null;
   agent: string | null;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -84,6 +88,8 @@ export function PriceChart({
 
   const lastY = last ? y(last.c) : 0;
   const entryY = entry !== null && entry > 0 && entry < top && entry > bot ? y(entry) : null;
+  const slY = sl !== null && sl > 0 && sl < top && sl > bot ? y(sl) : null;
+  const tpY = tp !== null && tp > 0 && tp < top && tp > bot ? y(tp) : null;
 
   return (
     <article
@@ -205,6 +211,27 @@ export function PriceChart({
                 </g>
               );
             })}
+            {/* TP / SL level lines — derived from the focused position's tpPct/slPct */}
+            {tpY !== null ? (
+              <g>
+                <line x1={0} x2={plotW} y1={tpY} y2={tpY} stroke="#34d399" strokeWidth={1} strokeDasharray="5 4" strokeOpacity={0.7} />
+                <rect x={4} y={tpY - 8} width={30} height={13} rx={2} fill="#34d399" />
+                <text x={19} y={tpY + 1.5} fontSize={8.5} fontWeight={700} textAnchor="middle" fill="#0b0b12">TP</text>
+                <text x={38} y={tpY + 1.5} fontSize={8.5} fontWeight={600} textAnchor="start" fill="#34d399" className="tabular-nums">
+                  {fmtPrice(tp as number, dec)}
+                </text>
+              </g>
+            ) : null}
+            {slY !== null ? (
+              <g>
+                <line x1={0} x2={plotW} y1={slY} y2={slY} stroke="#fb7185" strokeWidth={1} strokeDasharray="5 4" strokeOpacity={0.7} />
+                <rect x={4} y={slY - 8} width={30} height={13} rx={2} fill="#fb7185" />
+                <text x={19} y={slY + 1.5} fontSize={8.5} fontWeight={700} textAnchor="middle" fill="#0b0b12">SL</text>
+                <text x={38} y={slY + 1.5} fontSize={8.5} fontWeight={600} textAnchor="start" fill="#fb7185" className="tabular-nums">
+                  {fmtPrice(sl as number, dec)}
+                </text>
+              </g>
+            ) : null}
             {/* entry marker */}
             {entryY !== null ? (
               <g>

@@ -238,6 +238,9 @@ export interface PositionState {
   mark: number;
   uPnlUsd: number;
   uPnlPct: number; // ROE on stake
+  /** absolute TP/SL prices derived from the row's tpPct/slPct (null when unknown) */
+  tpPrice?: number | null;
+  slPrice?: number | null;
 }
 
 export interface LogLine {
