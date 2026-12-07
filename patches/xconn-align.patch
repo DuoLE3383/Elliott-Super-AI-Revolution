@@ -1,0 +1,11 @@
+--- a/src/components/exchange-connect.tsx
++++ b/src/components/exchange-connect.tsx
+@@ -82,7 +82,7 @@
+       </button>
+ 
+       {open && (
+-        <div className="absolute right-0 top-full z-50 mt-1.5 max-h-[68vh] w-[330px] max-w-[92vw] overflow-y-auto desk-scroll rounded-xl border border-white/10 bg-[#0a0f1a]/95 p-2.5 font-mono text-xs text-zinc-200 shadow-2xl backdrop-blur">
++        <div className="absolute left-0 top-full z-50 mt-1.5 max-h-[68vh] w-[330px] max-w-[92vw] overflow-y-auto desk-scroll rounded-xl border border-white/10 bg-[#0a0f1a]/95 p-2.5 font-mono text-xs text-zinc-200 shadow-2xl backdrop-blur">
+           <div className="mb-2 flex items-center gap-1">
+             {TABS.map((x) => (
+               <button key={x} type="button" onClick={() => { setTab(x); setMsg(null); }}
