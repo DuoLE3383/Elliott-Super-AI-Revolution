@@ -11,6 +11,7 @@ import Link from "next/link";
 import { ArrowLeft, Bell, ChevronDown, Globe, Play, ShieldCheck, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { MetricInline } from "@/components/auto/metric-inline";
+import { ExchangeConnect } from "@/components/exchange-connect"; // VENUE-ROUTE — connect 4 san giong /desk
 
 interface BinanceStatus {
   configured: boolean;
@@ -179,6 +180,9 @@ export function AutoTopbar({ liveOn, dryOn, breadth, notifCount = 0, onStartAll,
             aria-hidden
           />
         </button>
+
+        {/* VENUE-ROUTE — pill EXCHANGES dung chung voi /desk: save/test key MEXC/OKX/BYBIT */}
+        <ExchangeConnect />
 
         <span className="hidden h-7 w-px bg-[#1e2d4d] sm:block" aria-hidden />
 
