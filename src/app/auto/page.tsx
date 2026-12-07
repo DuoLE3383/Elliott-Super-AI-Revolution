@@ -442,7 +442,7 @@ export default function AutoPage() {
             <CommandBrief dryOn={cfg.on} liveOn={liveOn} />
           </div>
 
-          <div className="shrink-0 rounded-md border border-white/10 bg-black/70 p-2.5">
+          <div className="shrink-0">{/* FLOW1COL */}
             <StrategyCards
               lang={lang}
               cfgOn={cfg.on}
@@ -454,7 +454,7 @@ export default function AutoPage() {
             />
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto rounded-md border border-white/10 bg-black/70 p-2.5 desk-scroll">
+          <div className="shrink-0">{/* FLOW1COL */}
             <Tune2Card
               lang={lang}
               onBcfgApplied={(patch) => patchCfg(patch as Partial<AutoConfig>)}
@@ -462,8 +462,7 @@ export default function AutoPage() {
             />
           </div>
 
-          <div className="grid shrink-0 gap-2.5 xl:h-[40%] xl:min-h-[300px] xl:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">
-            <div className="min-h-0 overflow-y-auto rounded-md border border-white/10 bg-black/70 p-2.5 desk-scroll">
+          <div className="min-h-0 flex-1 overflow-y-auto rounded-md border border-white/10 bg-black/70 p-2.5 desk-scroll">{/* FLOW1COL */}
               <AutoPanel
                 lang={lang}
                 pairs={allPairs}
@@ -481,9 +480,6 @@ export default function AutoPage() {
                 pushToast={pushToast}
               />
             </div>
-            <div className="min-h-0 overflow-y-auto rounded-md border border-white/10 bg-black/70 p-2.5 desk-scroll">
-            </div>
-          </div>
         </main>
       </div>
 
