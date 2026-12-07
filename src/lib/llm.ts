@@ -798,7 +798,9 @@ async function llmReviewDebugUnlocked(
           system: SYSTEM_PROMPT,
           user: effectivePrompt,
           temperature: 0,
-          maxTokens: llmMaxTokens(),
+          // REVIEW-TOKENS-CAP — the verdict JSON is tiny; Groq OTPM (1000)
+          // rejects requests whose expected output exceeds it (default 1200).
+          maxTokens: Math.min(llmMaxTokens(), pval("LLM_REVIEW_MAX_TOKENS", 400)),
           ...(withSchema ? { schema: VERDICT_SCHEMA } : {}),
         },
         {
