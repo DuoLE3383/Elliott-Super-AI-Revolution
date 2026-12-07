@@ -499,11 +499,12 @@ export async function buildStatsSnapshot(): Promise<StatsSnapshot> {
     // H8 — chain check new: MOI closed trade must has stakeAmt > 0 (nguon delta USDT
     // duy most of single ledger). Chuoi capitalBefore/capitalAfter already dead.
     const closedCurve = (await db.autoTrade.findMany({
-      where: { status: "closed", exitTime: { not: null } },
+      // TACH FLASH - loc flash trong DB truoc take (loc sau take lam mat history cu)
+      where: { status: "closed", exitTime: { not: null }, OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] },
       select: { exitTime: true, stakeAmt: true, pnlPct: true, methodId: true },
       orderBy: { exitTime: "desc" },
       take: 300,
-    })).filter((r: any) => !isFlashMethod(r.methodId)); // TACH FLASH
+    }));
     const chainOk = closedCurve.length === 0 || closedCurve.every((r) => (r.stakeAmt ?? 0) > 0);
     // duong von: tai lap tu delta = stakeAmt × pnlPct/100, neo enter vi settled
     // current hanh — diem cuoi of duong luon bang so du that (not con lech UI/Telegram)
@@ -715,10 +716,14 @@ export async function buildStatsSnapshot(): Promise<StatsSnapshot> {
   // ─── 7. Auto history ──────────────────────────────────────────────────────
   const hist = await safe("hist", async () => {
     const rows = (await db.autoTrade.findMany({
+      // TACH FLASH - hist khong tinh flash; loc trong DB TRUOC take:2000 neu khong
+      // row flash moi se day lich su autotrade chinh ra khoi cua so 2000 row
+      // (By day chi con 1-2 ngay gan nhat)
+      where: { OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] },
       select: { status: true, exitKind: true, pnlPct: true, exitTime: true, symbol: true, interval: true, side: true, capitalBefore: true, stakePct: true, capitalAfter: true, entryTime: true, leverage: true, entryPrice: true, exitPrice: true, stakeAmt: true, methodId: true },
       orderBy: { createdAt: "desc" },
       take: 2000,
-    })).filter((r: any) => !isFlashMethod(r.methodId)); // TACH FLASH - hist khong tinh flash
+    }));
     const closed = rows.filter((r) => r.status === "closed");
     const kinds = { tp: 0, sl: 0, trail: 0, flip: 0, manual: 0 };
     for (const r of closed) {
@@ -1004,9 +1009,11 @@ export async function buildStatsSnapshot(): Promise<StatsSnapshot> {
   const flow = await (async (): Promise<StatsFlow | null> => {
     try {
       const rows = (await db.autoTrade.findMany({ // lay full: can margin/entry/exit/leverage/p1Pct/p1Share de tinh PARTIAL
+        // TACH FLASH - loc trong DB truoc take (khong lam mat row autotrade chinh cu)
+        where: { OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] },
         orderBy: { createdAt: "desc" },
         take: 2000,
-      })).filter((r: any) => !isFlashMethod((r as any).methodId)); // TACH FLASH
+      }));
       const closedRows = rows.filter((r) => r.status === "closed");
       const wins = closedRows.filter((r) => (r.pnlPct ?? 0) > 0).length;
       const kinds = { tp: 0, sl: 0, trail: 0, flip: 0, manual: 0 };

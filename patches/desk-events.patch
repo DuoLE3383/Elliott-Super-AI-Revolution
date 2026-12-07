@@ -1,0 +1,215 @@
+diff --git a/src/app/desk/page.tsx b/src/app/desk/page.tsx
+index ac56012..ba1b255 100644
+--- a/src/app/desk/page.tsx
++++ b/src/app/desk/page.tsx
+@@ -218,7 +218,7 @@ export default function DeskPage() {
+ 
+         {/* right — positions · balance hero · events */}
+         <aside className="flex h-[560px] min-h-0 flex-col gap-2 xl:h-auto">
+-          <RightRail agents={snap.agents} account={snap.account} events={snap.events} />
++          <RightRail agents={snap.agents} account={snap.account} events={snap.events} positions={snap.openPositions} />
+         </aside>
+       </main>
+ 
+diff --git a/src/components/desk/right-rail.tsx b/src/components/desk/right-rail.tsx
+index 37abea6..0c29c65 100644
+--- a/src/components/desk/right-rail.tsx
++++ b/src/components/desk/right-rail.tsx
+@@ -108,35 +108,55 @@ function BalanceHero({ account }: { account: AccountState }) {
+   );
+ }
+ 
++type RailPosition = {
++  coin: string;
++  dir: string;
++  entry: number;
++  mark: number;
++  dec: number;
++  lev: number;
++  sizeUsd: number;
++  uPnlUsd: number;
++  uPnlPct: number;
++};
++
+ export function RightRail({
+   agents,
+   account,
+   events,
++  positions,
+ }: {
+   agents: AgentState[];
+   account: AccountState;
+   events: FeedEvent[];
++  positions?: RailPosition[] | null;
+ }) {
+-  const positions = agents.filter((a) => a.position);
+-  const uPnl = positions.reduce((s, a) => s + (a.position?.uPnlUsd ?? 0), 0);
++  // DESK-EVENTS — hien TAT CA position flash that (khong cap theo 12 agent);
++  // positions la danh sach day tu useDeskLive, fallback theo agent de tuong thich.
++  const held = agents.filter((a) => a.position);
++  const railPositions: RailPosition[] =
++    positions && positions.length > 0
++      ? positions
++      : held.map((a) => a.position!);
++  const uPnl = railPositions.reduce((s, p) => s + (p.uPnlUsd ?? 0), 0);
+ 
+   return (
+     <>
+       {/* positions — only agents currently holding a position */}
+-      <Panel title="FLASH POSITIONS · OPEN" right={`${positions.length} live · ${fmtUsd(uPnl)}`} grow>
+-        {positions.length === 0 ? (
++      <Panel title="FLASH POSITIONS · OPEN" right={`${railPositions.length} live · ${fmtUsd(uPnl)}`} grow>
++        {railPositions.length === 0 ? (
+           <div className="px-0.5 py-2 text-[10px] leading-4 text-zinc-600">
+             flat · scanner feeding the funnel…
+           </div>
+         ) : (
+           <div className="divide-y divide-white/5">
+-            {positions.map((a) => {
+-              const p = a.position!;
++            {railPositions.map((p, i) => {
++              const codename = i < held.length ? held[i].codename : "FLASH";
+               const win = p.uPnlUsd >= 0;
+               return (
+-                <div key={a.id} className="py-1.5">
++                <div key={`${codename}-${p.coin}-${i}`} className="py-1.5">
+                   <div className="flex items-baseline gap-1.5 text-[10px] leading-[15px]">
+-                    <span className={agentBadge(a.codename)}>{a.codename}</span>
++                    <span className={agentBadge(codename)}>{codename}</span>
+                     <span className="min-w-0 truncate font-bold text-zinc-100">{p.coin}</span>
+                     <span
+                       className={`shrink-0 rounded-sm border px-1 text-[8px] font-bold tracking-wider ${
+@@ -182,7 +202,7 @@ export function RightRail({
+       <BalanceHero account={account} />
+ 
+       {/* events feed */}
+-      <Panel title="EVENTS" right="simulation" grow>
++      <Panel title="EVENTS" right="flash + sim" grow>
+         <div className="space-y-[3px]">
+           {events.map((e, i) => (
+             <div
+diff --git a/src/hooks/use-desk-live.ts b/src/hooks/use-desk-live.ts
+index fc0e113..c97398b 100644
+--- a/src/hooks/use-desk-live.ts
++++ b/src/hooks/use-desk-live.ts
+@@ -132,6 +132,15 @@ function realPosition(r: FlashRow, marks: Record<string, number>) {
+     uPnlPct: roi,
+   };
+ }
++function flashKey(r: FlashRow): string {
++  return `${normSym(String(r.symbol ?? ""))}|${String(r.side ?? "").toUpperCase()}|${String(r.entryTime ?? r.entryPrice ?? "")}`;
++}
++function flashLabel(r: FlashRow): string {
++  const coin = normSym(String(r.symbol ?? "")).replace(/USDT$/, "");
++  const side = String(r.side ?? "").toUpperCase();
++  const px = Number(r.entryPrice ?? 0);
++  return `${side} ${coin}${px > 0 ? ` @ ${px}` : ""}`;
++}
+ function derive(base: any, m: MarksSnap): any {
+   const rows = m.rows ?? [];
+   const marks = m.marks ?? {};
+@@ -176,6 +185,11 @@ export function useDeskLive(tf: DeskTF, symbol?: string) {
+   const engineRef = useRef<any>(null);
+   const baseRef = useRef<any>(null);
+   const marksRef = useRef<MarksSnap>({ rows: [], marks: {}, wallet: null });
++  // DESK-EVENTS — mirror lenh flash that vao events feed: diff theo key
++  // symbol|side|entryTime giua 2 lan poll; bo qua lan load dau de khong spam
++  // toan bo position open cu.
++  const flashFeedRef = useRef<Array<{ text: string; ts: number }>>([]);
++  const seenFlashRef = useRef<Map<string, FlashRow> | null>(null);
+   const state = useState<any>(null);
+   const snap = state.at(0);
+   const setSnap = state.at(1);
+@@ -192,6 +206,26 @@ export function useDeskLive(tf: DeskTF, symbol?: string) {
+       if (dead || !baseRef.current) return;
+       setSnap(derive(baseRef.current, marksRef.current));
+     };
++    const recordFlashFeed = (rows: FlashRow[]) => {
++      const now = Date.now();
++      const next = new Map<string, FlashRow>();
++      for (const r of rows) {
++        const k = flashKey(r);
++        if (k) next.set(k, r);
++      }
++      const prev = seenFlashRef.current;
++      if (prev) {
++        const feed = flashFeedRef.current;
++        for (const [k, r] of next) {
++          if (!prev.has(k)) feed.unshift({ text: `FLASH OPEN ${flashLabel(r)}`, ts: now });
++        }
++        for (const [k, r] of prev) {
++          if (!next.has(k)) feed.unshift({ text: `FLASH CLOSE ${flashLabel(r)}`, ts: now });
++        }
++        flashFeedRef.current = feed.slice(0, 60);
++      }
++      seenFlashRef.current = next;
++    };
+     const refreshMarks = async () => {
+       try {
+         const [rows, wallet] = await Promise.all([fetchFlashOpens().catch(() => []), fetchWallet().catch(() => null)]);
+@@ -199,6 +233,7 @@ export function useDeskLive(tf: DeskTF, symbol?: string) {
+         const marks = await fetchMarks(syms).catch(() => ({}));
+         if (dead) return;
+         marksRef.current = { rows: rows, marks: marks, wallet: wallet };
++        recordFlashFeed(rows);
+       } catch { /* giữ snapshot cũ */ }
+     };
+     const sync = async () => {
+@@ -220,6 +255,9 @@ export function useDeskLive(tf: DeskTF, symbol?: string) {
+         base.mode = "live";
+         base.feed = candles.length > 0 ? "binance-candles" : "unavailable";
+         if (candles.length) base.candles = candles;
++        const agoMinOf = (ts: number) => Math.max(0, Math.round((Date.now() - ts) / 60000));
++        const flashEvts = flashFeedRef.current.map((fe) => ({ text: fe.text, agoMin: agoMinOf(fe.ts) }));
++        base.events = [...flashEvts, ...base.events].slice(0, 60);
+         baseRef.current = base;
+         await refreshMarks();
+         publish();
+diff --git a/src/lib/stats.ts b/src/lib/stats.ts
+index 997ccfa..8220cb4 100644
+--- a/src/lib/stats.ts
++++ b/src/lib/stats.ts
+@@ -499,11 +499,12 @@ export async function buildStatsSnapshot(): Promise<StatsSnapshot> {
+     // H8 — chain check new: MOI closed trade must has stakeAmt > 0 (nguon delta USDT
+     // duy most of single ledger). Chuoi capitalBefore/capitalAfter already dead.
+     const closedCurve = (await db.autoTrade.findMany({
+-      where: { status: "closed", exitTime: { not: null } },
++      // TACH FLASH - loc flash trong DB truoc take (loc sau take lam mat history cu)
++      where: { status: "closed", exitTime: { not: null }, OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] },
+       select: { exitTime: true, stakeAmt: true, pnlPct: true, methodId: true },
+       orderBy: { exitTime: "desc" },
+       take: 300,
+-    })).filter((r: any) => !isFlashMethod(r.methodId)); // TACH FLASH
++    }));
+     const chainOk = closedCurve.length === 0 || closedCurve.every((r) => (r.stakeAmt ?? 0) > 0);
+     // duong von: tai lap tu delta = stakeAmt × pnlPct/100, neo enter vi settled
+     // current hanh — diem cuoi of duong luon bang so du that (not con lech UI/Telegram)
+@@ -715,10 +716,14 @@ export async function buildStatsSnapshot(): Promise<StatsSnapshot> {
+   // ─── 7. Auto history ──────────────────────────────────────────────────────
+   const hist = await safe("hist", async () => {
+     const rows = (await db.autoTrade.findMany({
++      // TACH FLASH - hist khong tinh flash; loc trong DB TRUOC take:2000 neu khong
++      // row flash moi se day lich su autotrade chinh ra khoi cua so 2000 row
++      // (By day chi con 1-2 ngay gan nhat)
++      where: { OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] },
+       select: { status: true, exitKind: true, pnlPct: true, exitTime: true, symbol: true, interval: true, side: true, capitalBefore: true, stakePct: true, capitalAfter: true, entryTime: true, leverage: true, entryPrice: true, exitPrice: true, stakeAmt: true, methodId: true },
+       orderBy: { createdAt: "desc" },
+       take: 2000,
+-    })).filter((r: any) => !isFlashMethod(r.methodId)); // TACH FLASH - hist khong tinh flash
++    }));
+     const closed = rows.filter((r) => r.status === "closed");
+     const kinds = { tp: 0, sl: 0, trail: 0, flip: 0, manual: 0 };
+     for (const r of closed) {
+@@ -1004,9 +1009,11 @@ export async function buildStatsSnapshot(): Promise<StatsSnapshot> {
+   const flow = await (async (): Promise<StatsFlow | null> => {
+     try {
+       const rows = (await db.autoTrade.findMany({ // lay full: can margin/entry/exit/leverage/p1Pct/p1Share de tinh PARTIAL
++        // TACH FLASH - loc trong DB truoc take (khong lam mat row autotrade chinh cu)
++        where: { OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] },
+         orderBy: { createdAt: "desc" },
+         take: 2000,
+-      })).filter((r: any) => !isFlashMethod((r as any).methodId)); // TACH FLASH
++      }));
+       const closedRows = rows.filter((r) => r.status === "closed");
+       const wins = closedRows.filter((r) => (r.pnlPct ?? 0) > 0).length;
+       const kinds = { tp: 0, sl: 0, trail: 0, flip: 0, manual: 0 };

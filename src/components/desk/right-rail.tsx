@@ -108,35 +108,55 @@ function BalanceHero({ account }: { account: AccountState }) {
   );
 }
 
+type RailPosition = {
+  coin: string;
+  dir: string;
+  entry: number;
+  mark: number;
+  dec: number;
+  lev: number;
+  sizeUsd: number;
+  uPnlUsd: number;
+  uPnlPct: number;
+};
+
 export function RightRail({
   agents,
   account,
   events,
+  positions,
 }: {
   agents: AgentState[];
   account: AccountState;
   events: FeedEvent[];
+  positions?: RailPosition[] | null;
 }) {
-  const positions = agents.filter((a) => a.position);
-  const uPnl = positions.reduce((s, a) => s + (a.position?.uPnlUsd ?? 0), 0);
+  // DESK-EVENTS — hien TAT CA position flash that (khong cap theo 12 agent);
+  // positions la danh sach day tu useDeskLive, fallback theo agent de tuong thich.
+  const held = agents.filter((a) => a.position);
+  const railPositions: RailPosition[] =
+    positions && positions.length > 0
+      ? positions
+      : held.map((a) => a.position!);
+  const uPnl = railPositions.reduce((s, p) => s + (p.uPnlUsd ?? 0), 0);
 
   return (
     <>
       {/* positions — only agents currently holding a position */}
-      <Panel title="FLASH POSITIONS · OPEN" right={`${positions.length} live · ${fmtUsd(uPnl)}`} grow>
-        {positions.length === 0 ? (
+      <Panel title="FLASH POSITIONS · OPEN" right={`${railPositions.length} live · ${fmtUsd(uPnl)}`} grow>
+        {railPositions.length === 0 ? (
           <div className="px-0.5 py-2 text-[10px] leading-4 text-zinc-600">
             flat · scanner feeding the funnel…
           </div>
         ) : (
           <div className="divide-y divide-white/5">
-            {positions.map((a) => {
-              const p = a.position!;
+            {railPositions.map((p, i) => {
+              const codename = i < held.length ? held[i].codename : "FLASH";
               const win = p.uPnlUsd >= 0;
               return (
-                <div key={a.id} className="py-1.5">
+                <div key={`${codename}-${p.coin}-${i}`} className="py-1.5">
                   <div className="flex items-baseline gap-1.5 text-[10px] leading-[15px]">
-                    <span className={agentBadge(a.codename)}>{a.codename}</span>
+                    <span className={agentBadge(codename)}>{codename}</span>
                     <span className="min-w-0 truncate font-bold text-zinc-100">{p.coin}</span>
                     <span
                       className={`shrink-0 rounded-sm border px-1 text-[8px] font-bold tracking-wider ${
@@ -182,7 +202,7 @@ export function RightRail({
       <BalanceHero account={account} />
 
       {/* events feed */}
-      <Panel title="EVENTS" right="simulation" grow>
+      <Panel title="EVENTS" right="flash + sim" grow>
         <div className="space-y-[3px]">
           {events.map((e, i) => (
             <div

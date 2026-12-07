@@ -218,7 +218,7 @@ export default function DeskPage() {
 
         {/* right — positions · balance hero · events */}
         <aside className="flex h-[560px] min-h-0 flex-col gap-2 xl:h-auto">
-          <RightRail agents={snap.agents} account={snap.account} events={snap.events} />
+          <RightRail agents={snap.agents} account={snap.account} events={snap.events} positions={snap.openPositions} />
         </aside>
       </main>
 

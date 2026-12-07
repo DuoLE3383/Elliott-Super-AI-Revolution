@@ -132,6 +132,15 @@ function realPosition(r: FlashRow, marks: Record<string, number>) {
     uPnlPct: roi,
   };
 }
+function flashKey(r: FlashRow): string {
+  return `${normSym(String(r.symbol ?? ""))}|${String(r.side ?? "").toUpperCase()}|${String(r.entryTime ?? r.entryPrice ?? "")}`;
+}
+function flashLabel(r: FlashRow): string {
+  const coin = normSym(String(r.symbol ?? "")).replace(/USDT$/, "");
+  const side = String(r.side ?? "").toUpperCase();
+  const px = Number(r.entryPrice ?? 0);
+  return `${side} ${coin}${px > 0 ? ` @ ${px}` : ""}`;
+}
 function derive(base: any, m: MarksSnap): any {
   const rows = m.rows ?? [];
   const marks = m.marks ?? {};
@@ -176,6 +185,11 @@ export function useDeskLive(tf: DeskTF, symbol?: string) {
   const engineRef = useRef<any>(null);
   const baseRef = useRef<any>(null);
   const marksRef = useRef<MarksSnap>({ rows: [], marks: {}, wallet: null });
+  // DESK-EVENTS — mirror lenh flash that vao events feed: diff theo key
+  // symbol|side|entryTime giua 2 lan poll; bo qua lan load dau de khong spam
+  // toan bo position open cu.
+  const flashFeedRef = useRef<Array<{ text: string; ts: number }>>([]);
+  const seenFlashRef = useRef<Map<string, FlashRow> | null>(null);
   const state = useState<any>(null);
   const snap = state.at(0);
   const setSnap = state.at(1);
@@ -192,6 +206,26 @@ export function useDeskLive(tf: DeskTF, symbol?: string) {
       if (dead || !baseRef.current) return;
       setSnap(derive(baseRef.current, marksRef.current));
     };
+    const recordFlashFeed = (rows: FlashRow[]) => {
+      const now = Date.now();
+      const next = new Map<string, FlashRow>();
+      for (const r of rows) {
+        const k = flashKey(r);
+        if (k) next.set(k, r);
+      }
+      const prev = seenFlashRef.current;
+      if (prev) {
+        const feed = flashFeedRef.current;
+        for (const [k, r] of next) {
+          if (!prev.has(k)) feed.unshift({ text: `FLASH OPEN ${flashLabel(r)}`, ts: now });
+        }
+        for (const [k, r] of prev) {
+          if (!next.has(k)) feed.unshift({ text: `FLASH CLOSE ${flashLabel(r)}`, ts: now });
+        }
+        flashFeedRef.current = feed.slice(0, 60);
+      }
+      seenFlashRef.current = next;
+    };
     const refreshMarks = async () => {
       try {
         const [rows, wallet] = await Promise.all([fetchFlashOpens().catch(() => []), fetchWallet().catch(() => null)]);
@@ -199,6 +233,7 @@ export function useDeskLive(tf: DeskTF, symbol?: string) {
         const marks = await fetchMarks(syms).catch(() => ({}));
         if (dead) return;
         marksRef.current = { rows: rows, marks: marks, wallet: wallet };
+        recordFlashFeed(rows);
       } catch { /* giữ snapshot cũ */ }
     };
     const sync = async () => {
@@ -220,6 +255,9 @@ export function useDeskLive(tf: DeskTF, symbol?: string) {
         base.mode = "live";
         base.feed = candles.length > 0 ? "binance-candles" : "unavailable";
         if (candles.length) base.candles = candles;
+        const agoMinOf = (ts: number) => Math.max(0, Math.round((Date.now() - ts) / 60000));
+        const flashEvts = flashFeedRef.current.map((fe) => ({ text: fe.text, agoMin: agoMinOf(fe.ts) }));
+        base.events = [...flashEvts, ...base.events].slice(0, 60);
         baseRef.current = base;
         await refreshMarks();
         publish();
