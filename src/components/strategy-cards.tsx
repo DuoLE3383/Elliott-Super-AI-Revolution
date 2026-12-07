@@ -268,7 +268,8 @@ export function StrategyCards({ lang, cfgOn, onCfgPatch, onCfgToggle, books, onT
   const adviceMap = new Map(advice.map((x) => [x.id, x]));
 
   return (
-    <section className="rounded-md border border-white/10 bg-black/70 p-2.5">
+    <section className="min-w-0">
+      {/* DESKMERGE */}
       {/* DESK2 */}
       {/* AUTOSLIM: card nho giong /desk */}
       {/* section header — icon + title + legend + Auto-Flip */}

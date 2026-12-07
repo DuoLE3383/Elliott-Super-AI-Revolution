@@ -129,7 +129,7 @@ export function Tune2Card({ lang, onBcfgApplied, pushToast }: Props) {
     : null;
 
   return (
-    <section className="rounded-md border border-white/10 bg-black/70 p-2.5">
+    <section className="mt-2 min-w-0">
       {/* DESK2 */}
       {/* AUTOSLIM */}
       {/* header */}
