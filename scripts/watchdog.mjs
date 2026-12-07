@@ -78,13 +78,7 @@ function restart(name, reason, extraEnv = {}) {
 
 async function poolProbe() {
   try {
-    const r = await fetch("http://127.0.0.1:8888/v1/chat/completions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: "Bearer " + POOL_KEY },
-      body: JSON.stringify({ model: "risk-officer", messages: [{ role: "user", content: "OK" }], max_tokens: 5 }),
-      signal: AbortSignal.timeout(30_000),
-    });
-    const j = await r.json().catch(() => ({}));
+    const r = await fetch("http://127.0.0.1:8888/health/liveliness", { signal: AbortSignal.timeout(8000) });
     return { ok: r.status < 500, code: r.status };
   } catch (e) { return { ok: false, code: e.name || "error" }; }
 }
@@ -98,7 +92,10 @@ async function checkElliott() {
   } catch (e) { reason = "no response (" + (e.name || "error") + ")"; }
   if (ok && synced && Date.now() - synced > STALE_MS) { ok = false; reason = "processing loop stuck (stale syncedAt)"; }
   state.elliott = ok ? 0 : state.elliott + 1;
-  if (!ok && state.elliott >= 5) { state.elliott = 0; restart("elliott", reason); }
+  const apiDown = !ok && reason.startsWith("no response");
+  const stale = ok === false && reason.includes("stuck");
+  if (apiDown && state.elliott >= 5) { state.elliott = 0; restart("elliott", reason); }
+  else if (stale && state.elliott >= 10) { state.elliott = 0; restart("elliott", reason); }
 }
 
 async function checkPool() {

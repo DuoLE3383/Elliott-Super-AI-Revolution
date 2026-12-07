@@ -321,14 +321,14 @@ export interface PoolCandidate extends PoolMember {
   isPrimary?: boolean;
 }
 
-/** Alternate loopback base for the same service (127.0.0.8:8888 ↔ localhost:8888).
+/** Alternate loopback base for the same service (127.0.0.1:8888 ↔ localhost:8888).
  *  Returns null for non-loopback hosts. Port + path are preserved. */
 export function loopbackTwinBase(chatBase: string): string | null {
   try {
     const u = new URL(chatBase);
     const h = u.hostname.toLowerCase();
     if (h === "127.0.0.8") u.hostname = "localhost";
-    else if (h === "localhost" || h === "127.0.0.1") u.hostname = "127.0.0.8";
+    else if (h === "localhost" || h === "127.0.0.1") u.hostname = h; // no dead 127.0.0.8 twin
     else return null;
     // hostname assignment keeps port/path; strip trailing slash consistency
     return u.toString().replace(/\/$/, "");
@@ -375,7 +375,7 @@ export function poolChatMembers(primary: { chatBase: string; model: string; apiK
       ...(primary.flavor === "openrouter" ? { extraHeaders: () => ({ "HTTP-Referer": "https://elliot.local", "X-Title": "Elliot" }) } : {}),
     });
     // Loopback twin — 0.3.56: real 04/12 incident — flipping the default
-    // 127.0.0.8:8888 ↔ localhost:8888 killed the pool because the llama/pool
+    // 127.0.0.1:8888 ↔ localhost:8888 killed the pool because the llama/pool
     // service bound EXACTLY ONE loopback address. Add a twin member for the
     // other loopback address (same port/path/model): whichever bind works, the
     // gate stays alive.

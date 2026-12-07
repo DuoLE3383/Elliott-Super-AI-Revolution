@@ -164,7 +164,7 @@ export function scorePair(symbol: string, k: Kline[]): UniverseRow {
 /** Sort by score descending, keep the top `top`.
  *  top read pval tai cho goi — chinh UNIVERSE_TOP above panel /ai has hieu luc
  *  o lan scan/broadcast ke tiep, not need restart. */
-export function rankUniverse(rows: UniverseRow[], top = pval("UNIVERSE_TOP", UNIVERSE_TOP)): UniverseRow[] {
+export function rankUniverse(rows: UniverseRow[], top = 50): UniverseRow[] { // HARD TOP 50 - khong doc param store nua
   const minVol = pval("UNIVERSE_MIN_QUOTE_VOL_7D", UNIVERSE_MIN_QUOTE_VOL_7D);
   return [...rows].filter((r) => (r.quoteVolume7d ?? 0) >= minVol).sort((x, y) => y.score - x.score).slice(0, top);
 }

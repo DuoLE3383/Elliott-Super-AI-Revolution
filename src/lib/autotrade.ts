@@ -1464,7 +1464,7 @@ export interface AutoConfig {
   statHourly: boolean;
   /** auto-post a stats digest to Telegram once a day */
   statDaily: boolean;
-  /** base URL of the the LLM pool endpoint, e.g. http://127.0.0.8:8888 —
+  /** base URL of the the LLM pool endpoint, e.g. http://127.0.0.1:8888 —
    *  the risk officer runs silently in the backend (no UI toggle) */
   llmUrl: string;
   /** model name sent with each request (informational — the server binds one model) */

@@ -1288,7 +1288,7 @@ async function broadcastTick(): Promise<void> {
   const uniSet = new Set(uniSyms);
   if (uniSyms.length > 0 && !(v.scan?.rows ?? []).some((r) => uniSet.has(r.symbol))) {
     try {
-      await submitScan({ pairs: uniSyms.slice(0, pval("UNIVERSE_TOP", UNIVERSE_TOP)), intervals: ["1h", "4h"] }).promise;
+      await submitScan({ pairs: uniSyms.slice(0, 50), intervals: ["1h", "4h"] }).promise; // HARD TOP 50
     } catch {
       // quet fast hong — still chay gate above snapshot old, verdict will noi ro
     }

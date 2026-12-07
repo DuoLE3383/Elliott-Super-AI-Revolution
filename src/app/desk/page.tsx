@@ -2,6 +2,7 @@
 import { LlmMarquee } from "@/components/desk/llm-marquee";
 import { AutodevBox } from "@/components/desk/autodev-box";
 import { FlashBox } from "@/components/desk/flash-box";
+import { ExchangeConnect } from "@/components/exchange-connect"; // XCONN2
 
 import { Analytics } from "@/components/desk/analytics";
 import { PriceChart } from "@/components/desk/chart";
@@ -177,6 +178,7 @@ export default function DeskPage() {
             <span className="rounded-sm border border-amber-400/30 bg-amber-400/10 px-1.5 py-0.5 text-amber-400">
               AGENTS OPEN {openAgents.length}
             </span>
+            <ExchangeConnect />
             <FlashBox />
             <AutodevBox />
           </div>

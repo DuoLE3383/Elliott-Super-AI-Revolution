@@ -1,0 +1,50 @@
+import { NextRequest, NextResponse } from "next/server";
+
+// Login gate - bao toan bo web khi chua public. Bat khi .env co AUTH_PASSWORD
+// (khong set = mo nhu cu). Session = cookie HMAC(exp), khong dependency.
+
+const COOKIE = "ell_session";
+
+async function hmacHex(expStr: string, secret: string): Promise<string> {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const mac = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(expStr));
+  return [...new Uint8Array(mac)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+export async function proxy(req: NextRequest) {
+  const password = process.env.AUTH_PASSWORD;
+  if (!password) return NextResponse.next();
+  const secret = process.env.AUTH_SECRET || password;
+
+  const token = req.cookies.get(COOKIE)?.value ?? "";
+  const dot = token.indexOf(".");
+  let ok = false;
+  if (dot > 0) {
+    const expStr = token.slice(0, dot);
+    const sig = token.slice(dot + 1);
+    const exp = Number(expStr);
+    if (Number.isFinite(exp) && exp > Date.now() && sig) {
+      ok = (await hmacHex(expStr, secret)) === sig;
+    }
+  }
+  if (ok) return NextResponse.next();
+
+  const { pathname, search } = req.nextUrl;
+  if (pathname.startsWith("/api/")) {
+    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  }
+  const url = req.nextUrl.clone();
+  url.pathname = "/login";
+  url.search = `?next=${encodeURIComponent(pathname + search)}`;
+  return NextResponse.redirect(url);
+}
+
+export const config = {
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|login|api/auth/login|api/auth/logout).*)"],
+};

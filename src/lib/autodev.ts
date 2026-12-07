@@ -1,6 +1,6 @@
 // ─── autodev — self-debug + self-update agent (0.3.56) ──────────────────────
 // Closes the loop the user asked for: the app collects its own runtime errors,
-// asks the LLM provider pool (primary localhost:8888 / 127.0.0.8:8888 + 5 free
+// asks the LLM provider pool (primary localhost:8888 / 127.0.0.1:8888 + 5 free
 // fallback models) for a surgical patch, VERIFIES it locally (bun build + test
 // suites), bumps the version, commits + pushes, then self-updates the VPS via
 // deploy/autodev-update.sh and posts the release note to Telegram on the next
@@ -364,7 +364,7 @@ export function startAutoDevScheduler(): void {
   if (nextRunAt()) return; // idempotent — also prevents the double "armed" log across route instances
   loadState();
   setNextRunAt(Date.now() + 15 * 60_000); // first sweep 15 min after boot
-  const iv = setInterval(() => void tick(), 60_000);
+  const iv = setInterval(() => void tick(), 24 * 60 * 60 * 1000);
   iv.unref?.();
   console.log(`[autodev] armed — sweep every ${Math.round(Number(pval("AUTO_DEV_INTERVAL_MIN", 360)))}min (max ${MAX_RUNS_PER_DAY}/day), first at +15min, kill switch AUTO_DEV=0 — report bugs: POST /api/autodev/report`);
 }

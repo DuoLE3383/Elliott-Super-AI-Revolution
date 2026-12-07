@@ -380,16 +380,16 @@ export async function buildStatsSnapshot(): Promise<StatsSnapshot> {
 
   // ─── 2. Win rate theo pair/TF ─────────────────────────────────────────────
   const combo = await safe("combo", async () => {
-    const rows = await db.autoTrade.findMany({
+    const rows = (await db.autoTrade.findMany({
       where: { status: "closed" },
-      select: { symbol: true, interval: true, status: true, pnlPct: true },
-    });
+      select: { symbol: true, interval: true, status: true, pnlPct: true, methodId: true },
+    })).filter((r: any) => !isFlashMethod(r.methodId)); // TACH FLASH - so chinh khong tinh flash
     const combos = comboStats(rows).slice(0, 6);
     const closed = rows.length;
     const wins = rows.filter((r) => (r.pnlPct ?? 0) > 0).length;
     // kiem cheo DOC LAP: dem win bang 1 query count rieng roi doi voi tong
     // wins do comboStats cong tay — lech ⇒ du lieu/cong thuc has van de
-    const winsByCount = await db.autoTrade.count({ where: { status: "closed", pnlPct: { gt: 0 } } });
+    const winsByCount = await db.autoTrade.count({ where: { status: "closed", pnlPct: { gt: 0 }, OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] } });
     const match = winsByCount === wins;
     return {
       state: (match ? "ok" : "warn") as StatState,
@@ -498,12 +498,12 @@ export async function buildStatsSnapshot(): Promise<StatsSnapshot> {
     const lw = pval("LESSON_WEIGHT", LESSON_WEIGHT);
     // H8 — chain check new: MOI closed trade must has stakeAmt > 0 (nguon delta USDT
     // duy most of single ledger). Chuoi capitalBefore/capitalAfter already dead.
-    const closedCurve = await db.autoTrade.findMany({
+    const closedCurve = (await db.autoTrade.findMany({
       where: { status: "closed", exitTime: { not: null } },
-      select: { exitTime: true, stakeAmt: true, pnlPct: true },
+      select: { exitTime: true, stakeAmt: true, pnlPct: true, methodId: true },
       orderBy: { exitTime: "desc" },
       take: 300,
-    });
+    })).filter((r: any) => !isFlashMethod(r.methodId)); // TACH FLASH
     const chainOk = closedCurve.length === 0 || closedCurve.every((r) => (r.stakeAmt ?? 0) > 0);
     // duong von: tai lap tu delta = stakeAmt × pnlPct/100, neo enter vi settled
     // current hanh — diem cuoi of duong luon bang so du that (not con lech UI/Telegram)
@@ -714,11 +714,11 @@ export async function buildStatsSnapshot(): Promise<StatsSnapshot> {
 
   // ─── 7. Auto history ──────────────────────────────────────────────────────
   const hist = await safe("hist", async () => {
-    const rows = await db.autoTrade.findMany({
-      select: { status: true, exitKind: true, pnlPct: true, exitTime: true, symbol: true, interval: true, side: true, capitalBefore: true, stakePct: true, capitalAfter: true, entryTime: true, leverage: true, entryPrice: true, exitPrice: true, stakeAmt: true },
+    const rows = (await db.autoTrade.findMany({
+      select: { status: true, exitKind: true, pnlPct: true, exitTime: true, symbol: true, interval: true, side: true, capitalBefore: true, stakePct: true, capitalAfter: true, entryTime: true, leverage: true, entryPrice: true, exitPrice: true, stakeAmt: true, methodId: true },
       orderBy: { createdAt: "desc" },
       take: 2000,
-    });
+    })).filter((r: any) => !isFlashMethod(r.methodId)); // TACH FLASH - hist khong tinh flash
     const closed = rows.filter((r) => r.status === "closed");
     const kinds = { tp: 0, sl: 0, trail: 0, flip: 0, manual: 0 };
     for (const r of closed) {
@@ -1003,10 +1003,10 @@ export async function buildStatsSnapshot(): Promise<StatsSnapshot> {
   // DB dead → flow = null, trang still render cac section binh thuong.
   const flow = await (async (): Promise<StatsFlow | null> => {
     try {
-      const rows = await db.autoTrade.findMany({ // lay full: can margin/entry/exit/leverage/p1Pct/p1Share de tinh PARTIAL
+      const rows = (await db.autoTrade.findMany({ // lay full: can margin/entry/exit/leverage/p1Pct/p1Share de tinh PARTIAL
         orderBy: { createdAt: "desc" },
         take: 2000,
-      });
+      })).filter((r: any) => !isFlashMethod((r as any).methodId)); // TACH FLASH
       const closedRows = rows.filter((r) => r.status === "closed");
       const wins = closedRows.filter((r) => (r.pnlPct ?? 0) > 0).length;
       const kinds = { tp: 0, sl: 0, trail: 0, flip: 0, manual: 0 };

@@ -596,7 +596,7 @@ export async function autopsyClosedTrade(row: {
     // endpoint: ENV TRUOC (chuan chung ca app — llmEnvEndpoint read LLM_URL/
     // LLAMA_SERVER_URL) → opts (cfg engine luu in DB) → default.
     // 0.2.33 sua error that 01/11: thu tu old "opts → env" to cfg.llmUrl CU in
-    // DB (vd http://127.0.0.8:8888 — settting still tu setup dau) win env, LLM
+    // DB (vd http://127.0.0.1:8888 — settting still tu setup dau) win env, LLM
     // not tra loi → "skip luot autopsy this" — autopsy is write-once should MOI trade
     // close tu that not bao gio has bai hoc, /ai current "no autopsy yet"
     // du DB day trade. Env-first also is thu tu tai lieu o /api/ai-info

@@ -2,7 +2,7 @@
 // POST { url?, model?, setup } → LlmVerdict | { verdict: null }
 //
 // The browser never talks to the the LLM pool directly anymore: a direct
-// browser → http://127.0.0.8:8888 fetch dies on mixed-content/CORS as soon as
+// browser → http://127.0.0.1:8888 fetch dies on mixed-content/CORS as soon as
 // the app is served over HTTPS. Instead the browser posts the setup to this
 // same-origin route and the SERVER calls the local LLM — no CORS, no mixed
 // content, works identically on localhost and on a VPS.

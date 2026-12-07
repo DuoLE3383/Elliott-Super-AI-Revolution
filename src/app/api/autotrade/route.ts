@@ -205,7 +205,10 @@ export async function PATCH(req: NextRequest) {
   // BAO (dry audit). repair=true: write ROI correct + CHAY LAI CHUOI VON toan book —
   // sua mot dong that not tai lap chuoi von is equity still wrong.
   if (body.action === "audit") {
-    const rows = await db.autoTrade.findMany({ orderBy: { createdAt: "asc" } });
+    const allRows = await db.autoTrade.findMany({ orderBy: { createdAt: "asc" } });
+    // TACH FLASH - audit/repair chi cham so chinh; flash co so rieng, khong sui.
+    const rows = allRows.filter((r: any) => !isFlashMethod(r.methodId));
+    const flashSkipped = allRows.length - rows.length;
     const report = auditBook(rows);
     if (body.repair === true) {
       // 0.3.55 — repair re-anchor theo von-luc-open, moc neo = base vi that
@@ -222,7 +225,7 @@ export async function PATCH(req: NextRequest) {
           },
         });
       }
-      const after = await db.autoTrade.findMany({ orderBy: { createdAt: "asc" } });
+      const after = (await db.autoTrade.findMany({ orderBy: { createdAt: "asc" } })).filter((r: any) => !isFlashMethod(r.methodId));
       const reportAfter = auditBook(after);
       console.log(
         `[autotrade] audit+repair — fixed ${plan.pnlFixed} ROI values, restored ${plan.capitalRefixed} capital baselines; ${reportAfter.issues.length} discrepancies remain (rows missing entry/exit can be skipped)`,
@@ -238,7 +241,7 @@ export async function PATCH(req: NextRequest) {
         reportBefore: report,
       });
     }
-    return NextResponse.json({ ok: true, repaired: false, report });
+    return NextResponse.json({ ok: true, repaired: false, flashSkipped, report });
   }
 
   

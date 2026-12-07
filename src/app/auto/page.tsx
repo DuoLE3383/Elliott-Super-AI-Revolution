@@ -17,10 +17,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, ArrowLeftRight, Bot, BrainCircuit, Landmark } from "lucide-react";
-import { AutoSidebar } from "@/components/auto/sidebar";
 import { AutoTopbar } from "@/components/auto/topbar";
 import { AppHeader } from "@/components/app-header";
-import { MetricTiles } from "@/components/auto/metric-tiles";
 import { CommandBrief } from "@/components/auto/command-brief";
 import { AutoAnalytics } from "@/components/auto-analytics";
 import { AutoPanel } from "@/components/auto-panel";
@@ -76,6 +74,7 @@ export default function AutoPage() {
   // ── settings + custom pairs — same nguon localStorage voi dashboard ────────
   const [settings, setSettings] = useState<EngineSettings>(DEFAULT_SETTINGS);
   const [customPairs, setCustomPairs] = useState<string[]>([]);
+  const [uniPairs, setUniPairs] = useState<string[]>([]);
   const hydratedRef = useRef(false);
 
   useEffect(() => {
@@ -122,6 +121,33 @@ export default function AutoPage() {
   useEffect(() => {
     if (hydratedRef.current) localStorage.setItem("utp.pairs", JSON.stringify(customPairs));
   }, [customPairs]);
+
+  // UNIVERSE TOP 50 - merge dap uni rank (engineSnapshot.universe.rows) vao
+  // danh sach pair cua trang; Scan all tinh tren danh sach nay. Doc lai 10p.
+  useEffect(() => {
+    let dead = false;
+    const pull = () => {
+      void fetch("/api/engine", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          const rows = d?.universe?.rows;
+          if (Array.isArray(rows) && !dead) {
+            const syms = rows
+              .map((r: { symbol?: string }) => String(r?.symbol ?? ""))
+              .filter(Boolean)
+              .slice(0, 50);
+            setUniPairs(syms);
+          }
+        })
+        .catch(() => {});
+    };
+    pull();
+    const iv = window.setInterval(pull, 10 * 60_000);
+    return () => {
+      dead = true;
+      window.clearInterval(iv);
+    };
+  }, []);
 
   // ── cfg book B — NGUON DUY NHAT o trang: AutoPanel + StrategyCards + Topbar
   // same change mot state; persist utp.auto nhu old (same key voi dashboard).
@@ -250,8 +276,9 @@ export default function AutoPage() {
 
   const allPairs = useMemo(() => {
     const extra = customPairs.filter((c) => !(SYMBOLS as readonly string[]).includes(c));
-    return [...SYMBOLS, ...extra];
-  }, [customPairs]);
+    const uni = uniPairs.filter((c) => !(SYMBOLS as readonly string[]).includes(c) && !extra.includes(c));
+    return [...SYMBOLS, ...extra, ...uni].slice(0, 50); // HARD TOP 50 pairs
+  }, [customPairs, uniPairs]);
 
   const [auto, setAuto] = useState<AutoState | null>(null);
   useEffect(() => {
@@ -390,21 +417,14 @@ export default function AutoPage() {
   const opensCount = auto?.opens?.length ?? (auto?.open ? 1 : 0);
 
   return (
-    <div
-      className="flex min-h-screen flex-col bg-[#060a14] text-zinc-200"
-      style={{
-        backgroundImage:
-          "linear-gradient(rgba(30,45,77,0.16) 1px, transparent 1px), linear-gradient(90deg, rgba(30,45,77,0.16) 1px, transparent 1px)",
-        backgroundSize: "34px 34px",
-      }}
-    >
+    <div className="relative flex min-h-screen flex-col bg-[#05070d] font-mono text-zinc-200 xl:h-screen xl:overflow-hidden">
+      {/* DESK-CHROME: nen + CRT glow giong /desk */}
+      <div className="crt-glow pointer-events-none fixed inset-0 z-0" aria-hidden="true" />
       {/* nav dung chung 5 trang — above same, full width */}
       <AppHeader />
 
       <div className="flex min-h-0 flex-1">
-      <AutoSidebar />
-
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="relative z-10 flex min-w-0 flex-1 flex-col">
         <AutoTopbar
           liveOn={liveOn}
           dryOn={cfg.on}
@@ -417,16 +437,19 @@ export default function AutoPage() {
           onLiveNote={(ok, note) => pushToastRef.current({ kind: ok ? "success" : "error", text: note })}
         />
 
-        <main className="mx-auto w-full max-w-[1240px] flex-1 space-y-4 px-3 py-4 sm:px-5">
+        <main className="w-full flex-1 px-2 py-2.5 sm:px-3 xl:min-h-0 xl:overflow-hidden">
+          <div className="grid items-start gap-2.5 xl:h-full xl:grid-cols-2 xl:grid-rows-[auto_auto_minmax(0,1fr)]">
+            <div className="space-y-2.5 xl:col-span-2">
           {/* Setting Binance API — open tu pill "Binance API" above Topbar */}
           {apiCardOpen && (
             <BinanceApiCard lang={lang} />
           )}
 
-          {/* 4 only so chinh — Total Equity · Net ROI · Win Rate · Total Trades */}
-          <MetricTiles liveOn={arena?.live?.on ?? false} />
+          {/* MINLINE: MetricTiles da chuyen len topbar (metric-inline.tsx) */}
           <CommandBrief dryOn={cfg.on} liveOn={liveOn} />
+            </div>
 
+            <div className="space-y-2.5 xl:col-span-2">
           {/* Strategy Control Center — 4 card A/B/C/D + Auto-Flip */}
           <StrategyCards
             lang={lang}
@@ -437,7 +460,9 @@ export default function AutoPage() {
             onToggleBooks={patchBooks}
             onPushToast={pushToast}
           />
+            </div>
 
+            <div className="flex min-h-0 flex-col gap-2.5 xl:col-start-2 xl:row-start-3 xl:overflow-y-auto desk-scroll">
           {/* Level-2 Upgrade — RR & Quality Floor */}
           <Tune2Card
             lang={lang}
@@ -445,6 +470,11 @@ export default function AutoPage() {
             pushToast={pushToast}
           />
 
+          {/* analytics chi tiet book B */}
+          <AutoAnalyticsSection lang={lang} />
+            </div>
+
+            <div className="min-w-0 xl:col-start-1 xl:row-start-3 xl:overflow-y-auto desk-scroll">
           {/* AI Agents & Auto Settings (tab) + Positions & Performance */}
           <AutoPanel
             lang={lang}
@@ -462,9 +492,8 @@ export default function AutoPage() {
             onPickPair={handlePickPair}
             pushToast={pushToast}
           />
-
-          {/* analytics chi tiet book B */}
-          <AutoAnalyticsSection lang={lang} />
+            </div>
+          </div>
         </main>
       </div>
 
