@@ -449,7 +449,7 @@ export default function AutoPage() {
           <CommandBrief dryOn={cfg.on} liveOn={liveOn} />
             </div>
 
-            <div className="space-y-2.5 xl:col-span-2">
+            <div className="rounded-md border border-white/10 bg-black/70 p-2.5 xl:col-span-2 xl:max-h-[62vh] xl:overflow-y-auto desk-scroll">{/* DESKMERGE: Strategy + Level-2 chung 1 o */}
           {/* Strategy Control Center — 4 card A/B/C/D + Auto-Flip */}
           <StrategyCards
             lang={lang}
@@ -460,15 +460,16 @@ export default function AutoPage() {
             onToggleBooks={patchBooks}
             onPushToast={pushToast}
           />
-            </div>
 
-            <div className="flex min-h-0 flex-col gap-2.5 xl:col-start-2 xl:row-start-3 xl:overflow-y-auto desk-scroll">
           {/* Level-2 Upgrade — RR & Quality Floor */}
           <Tune2Card
             lang={lang}
             onBcfgApplied={(patch) => patchCfg(patch as Partial<AutoConfig>)}
             pushToast={pushToast}
           />
+            </div>
+
+            <div className="flex min-h-0 flex-col gap-2.5 xl:col-start-2 xl:row-start-3 xl:overflow-y-auto desk-scroll">
 
           {/* analytics chi tiet book B */}
           <AutoAnalyticsSection lang={lang} />
