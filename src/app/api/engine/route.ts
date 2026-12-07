@@ -99,7 +99,7 @@ export async function POST(req: NextRequest) {
       // UI must xac nhan hai buoc (nhap LIVE) before when goi — route not trao
       // change them, ai goi is endpoint is chu app.
       case "liveStart": {
-        const r = await engineLiveStart();
+        const r = await engineLiveStart(body.venue); // VENUE-ROUTE — chọn sàn mirror (binance | bybit | okx | mexc)
         if (r.ok) {
           const b = await resetLiveBaseline().catch((e) => ({ ok: false, startWallet: null, note: e instanceof Error ? e.message : "error" }));
           if (!b.ok) return NextResponse.json({ ...r, warn: `LIVE is enabled, but the START baseline was not saved: ${b.note}` }, { status: 200 });

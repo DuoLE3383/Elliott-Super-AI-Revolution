@@ -90,6 +90,14 @@ export function clearExchangeKeys(ex: ExchangeName): void {
   writeStore(map);
 }
 
+// VENUE-ROUTE — nhan ket qua test tu lop venue (exchanges/keys.ts persistVenueTest)
+export function persistExchangeTest(ex: ExchangeName, at: string, ok: boolean, note: string): void {
+  const map = readStore();
+  if (!map[ex]) return;
+  map[ex] = { ...map[ex]!, lastTest: { at, ok, note } };
+  writeStore(map);
+}
+
 type TestResult = { ok: boolean; note: string };
 
 async function testMexc(k: string, s: string): Promise<TestResult> {

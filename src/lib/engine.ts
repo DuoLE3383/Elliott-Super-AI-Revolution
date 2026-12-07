@@ -86,6 +86,9 @@ import { getBooksFlags, setBooksFlags } from "./books-flags";
 import { liveClose, liveOpen } from "./binance-live";
 import { setOfficerMinScore } from "./llm";
 import { binanceStatus, effectiveKeys, testBinanceKeys } from "./binance-keys";
+import { resolveVenue, venueClose, venueOpen, type LiveVenue } from "./venue-live"; // VENUE-ROUTE
+import { persistVenueTest, venueKeys } from "./exchanges/keys"; // VENUE-ROUTE
+import { testExchangeKeys } from "./exchange-keys"; // VENUE-ROUTE
 import { XgbPoolNode, xgbPoolAvailable, xgbPoolSize } from "./xgb-pool-node";
 import { labCfgOf, maybeAutoLab } from "./strategy-lab";
 import { evolveInfo, evolveRound, evolveWatch, type EvolveBridge } from "./evolve";
@@ -205,7 +208,7 @@ interface EnginePersisted {
   /** 0.2.97 — LIVE mirror: true = moi trade giay open/close of book B is gui
    *  MARKET order that qua Binance (bang LiveBook). Chi bat bang liveStart
    *  (yeu cau key hop le + test OK + xac nhan tu UI); restart giu nguyen. */
-  live: { on: boolean; confirmedAt: number | null };
+  live: { on: boolean; confirmedAt: number | null; venue: string | null }; // VENUE-ROUTE — venue của mirror hiện hành
 }
 
 interface EngineVolatile {
@@ -297,7 +300,7 @@ function defaults(): { p: EnginePersisted; v: EngineVolatile } {
       slPending: null,
       slPendingById: {},
       books: { a: true, c: true, d: true },
-      live: { on: false, confirmedAt: null },
+      live: { on: false, confirmedAt: null, venue: null },
     },
     v: {
       scan: null,
@@ -335,7 +338,7 @@ function loadEngine(): void {
     if (!p0.dcaById) p0.dcaById = {};
     if (p0.dca?.id && !p0.dcaById[p0.dca.id]) p0.dcaById[p0.dca.id] = { count: p0.dca.count, stake0: p0.dca.stake0, prices: [...p0.dca.prices], entryOrig: p0.dca.entryOrig ?? p0.dca.prices[0], slOrigPct: p0.dca.slOrigPct };
     if (!p0.books) p0.books = { a: true, c: true, d: true };
-    if (!p0.live) p0.live = { on: false, confirmedAt: null };
+    if (!p0.live) p0.live = { on: false, confirmedAt: null, venue: null };
     if (!p0.slPending) p0.slPending = null;
     const v0 = g.__elliottEngine.v;
     if (!Array.isArray(v0.statusLog)) v0.statusLog = [];
@@ -398,7 +401,8 @@ function loadEngine(): void {
         setBooksFlags(p.books);
       }
       if (raw.live && typeof raw.live === "object") {
-        p.live = { on: raw.live.on === true, confirmedAt: typeof raw.live.confirmedAt === "number" ? raw.live.confirmedAt : null };
+        const rawLive = raw.live as { on?: unknown; confirmedAt?: unknown; venue?: unknown };
+        p.live = { on: rawLive.on === true, confirmedAt: typeof rawLive.confirmedAt === "number" ? rawLive.confirmedAt : null, venue: typeof rawLive.venue === "string" ? rawLive.venue : null };
       }
       if ((raw as any).trailById && typeof (raw as any).trailById === "object") (p as any).trailById = (raw as any).trailById;
       if ((raw as any).slPendingById && typeof (raw as any).slPendingById === "object") (p as any).slPendingById = (raw as any).slPendingById;
@@ -724,7 +728,8 @@ export async function closeTradeDirect(
 function mirrorLiveOpen(symbol: string, side: "LONG" | "SHORT", tradeId: string, leverage: number, stakePct: number): void {
   const { p } = eng();
   if (!p.live.on) return;
-  void liveOpen(symbol, side, tradeId, leverage, stakePct, `mirror ${new Date().toISOString()}`).then((r) => {
+  const venue: LiveVenue = resolveVenue(p.live.venue) ?? "binance"; // VENUE-ROUTE — mirror đi theo venue đã chọn lúc bật LIVE
+  void venueOpen(venue, symbol, side, tradeId, leverage, stakePct, `mirror ${new Date().toISOString()}`).then((r) => {
     if (!r.ok) console.log(`[engine] live mirror OPEN was not executed — ${r.note}`);
   });
 }
@@ -732,28 +737,42 @@ function mirrorLiveOpen(symbol: string, side: "LONG" | "SHORT", tradeId: string,
 function mirrorLiveClose(symbol: string, side: "LONG" | "SHORT", tradeId: string, exitKind: string): void {
   const { p } = eng();
   if (!p.live.on) return;
-  void liveClose(symbol, side, tradeId, exitKind).then((r) => {
+  const venue: LiveVenue = resolveVenue(p.live.venue) ?? "binance"; // VENUE-ROUTE — đóng trên cùng venue đã mở (match theo venue trong LiveBook)
+  void venueClose(venue, symbol, side, tradeId, exitKind).then((r) => {
     if (!r.ok) console.log(`[engine] live mirror CLOSE was not executed — ${r.note}`);
   });
 }
 
-/** On LIVE — yeu cau key Binance hop le (already test OK). Tra thong bao chot. */
-export async function engineLiveStart(): Promise<{ ok: boolean; note: string }> {
+/** On LIVE — VENUE-ROUTE: binance yêu cầu key Binance hợp lệ (đã test OK);
+ *  bybit/okx/mexc yêu cầu key của venue đó (Exchange Connect) đã test OK. */
+export async function engineLiveStart(venueRaw?: unknown): Promise<{ ok: boolean; note: string }> {
   const { p } = eng();
-  if (!effectiveKeys()) return { ok: false, note: "Binance API key is not configured. Save a key in Binance API settings first." };
-  const t = await testBinanceKeys();
-  if (!t.ok) return { ok: false, note: `API key is not ready: ${t.note}` };
-  if (t.canTrade === false) return { ok: false, note: "The API key does not have trading permission (canTrade=false)." };
-  p.live = { on: true, confirmedAt: Date.now() };
+  const venue: LiveVenue = resolveVenue(venueRaw) ?? "binance";
+  if (venue === "binance") {
+    if (!effectiveKeys()) return { ok: false, note: "Binance API key is not configured. Save a key in Binance API settings first." };
+    const t = await testBinanceKeys();
+    if (!t.ok) return { ok: false, note: `API key is not ready: ${t.note}` };
+    if (t.canTrade === false) return { ok: false, note: "The API key does not have trading permission (canTrade=false)." };
+    p.live = { on: true, confirmedAt: Date.now(), venue: "binance" };
+    persistEngine();
+    console.warn(`[engine] LIVE MODE ENABLED — Book B paper orders will be mirrored as real Binance market orders (balance ${t.totalWalletBalance ?? "?"} USDT)`);
+    return { ok: true, note: `LIVE enabled — balance ${t.totalWalletBalance ?? "?"} USDT · all Book B paper orders will execute as real orders` };
+  }
+  const k = venueKeys(venue);
+  if (!k) return { ok: false, note: `${venue} API key is not configured. Save a key in Exchange Connect first.` };
+  const t = await testExchangeKeys(venue);
+  persistVenueTest(venue, { at: new Date().toISOString(), ok: t.ok, note: t.note });
+  if (!t.ok) return { ok: false, note: `${venue} API key is not ready: ${t.note}` };
+  p.live = { on: true, confirmedAt: Date.now(), venue };
   persistEngine();
-  console.warn(`[engine] LIVE MODE ENABLED — Book B paper orders will be mirrored as real Binance market orders (balance ${t.totalWalletBalance ?? "?"} USDT)`);
-  return { ok: true, note: `LIVE enabled — balance ${t.totalWalletBalance ?? "?"} USDT · all Book B paper orders will execute as real orders` };
+  console.warn(`[engine] LIVE MODE ENABLED (${venue}) — Book B paper orders will be mirrored as real ${venue} market orders`);
+  return { ok: true, note: `LIVE enabled on ${venue} — ${t.note}` };
 }
 
 /** Off LIVE — not dao trade in progress open above san (mirror only bam dry-run). */
 export function engineLiveStop(): { ok: boolean; note: string } {
   const { p } = eng();
-  p.live = { on: false, confirmedAt: p.live.confirmedAt };
+  p.live = { on: false, confirmedAt: p.live.confirmedAt, venue: null };
   persistEngine();
   console.warn("[engine] LIVE MODE OFF - mirror stopped; open live positions (if any) must be closed manually or matched by next dry-run");
   return { ok: true, note: "LIVE disabled — dry-run continues normally." };

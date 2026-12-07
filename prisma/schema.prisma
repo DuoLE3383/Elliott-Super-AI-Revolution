@@ -395,6 +395,7 @@ model LiveBook {
   leverage           Float     @default(1)
   binanceOrderId     String?
   dryRunTradeId      String? // liên kết lệnh giấy tương ứng
+  venue              String    @default("binance") // VENUE-ROUTE: sàn thật của mirror
   exitPrice          Float?
   exitTime           DateTime?
   exitKind           String? // tp | sl | manual | flip

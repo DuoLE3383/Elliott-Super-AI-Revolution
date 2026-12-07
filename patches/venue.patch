@@ -1,0 +1,261 @@
+diff --git a/prisma/schema.prisma b/prisma/schema.prisma
+index 825148f..e0266ba 100644
+--- a/prisma/schema.prisma
++++ b/prisma/schema.prisma
+@@ -395,6 +395,7 @@ model LiveBook {
+   leverage           Float     @default(1)
+   binanceOrderId     String?
+   dryRunTradeId      String? // liên kết lệnh giấy tương ứng
++  venue              String    @default("binance") // VENUE-ROUTE: sàn thật của mirror
+   exitPrice          Float?
+   exitTime           DateTime?
+   exitKind           String? // tp | sl | manual | flip
+diff --git a/src/app/api/engine/route.ts b/src/app/api/engine/route.ts
+index ef86184..67d487f 100644
+--- a/src/app/api/engine/route.ts
++++ b/src/app/api/engine/route.ts
+@@ -99,7 +99,7 @@ export async function POST(req: NextRequest) {
+       // UI must xac nhan hai buoc (nhap LIVE) before when goi — route not trao
+       // change them, ai goi is endpoint is chu app.
+       case "liveStart": {
+-        const r = await engineLiveStart();
++        const r = await engineLiveStart(body.venue); // VENUE-ROUTE — chọn sàn mirror (binance | bybit | okx | mexc)
+         if (r.ok) {
+           const b = await resetLiveBaseline().catch((e) => ({ ok: false, startWallet: null, note: e instanceof Error ? e.message : "error" }));
+           if (!b.ok) return NextResponse.json({ ...r, warn: `LIVE is enabled, but the START baseline was not saved: ${b.note}` }, { status: 200 });
+diff --git a/src/components/auto/topbar.tsx b/src/components/auto/topbar.tsx
+index af08c4f..a996fd6 100644
+--- a/src/components/auto/topbar.tsx
++++ b/src/components/auto/topbar.tsx
+@@ -40,6 +40,9 @@ export function AutoTopbar({ liveOn, dryOn, breadth, notifCount = 0, onStartAll,
+   const [binance, setBinance] = useState<BinanceStatus | null>(null);
+   const [busy, setBusy] = useState<"start" | "stop" | null>(null);
+   const busyRef = useRef(false);
++  // VENUE-ROUTE — chọn sàn mirror khi bật LIVE (binance + venue đã cấu hình key)
++  const [venueStatuses, setVenueStatuses] = useState<Record<string, { configured: boolean }>>({});
++  const [venue, setVenue] = useState("binance");
+ 
+   // ── LIVE toggle — hai buoc xac nhan, goi /api/engine liveStart/liveStop ──
+   const [confirmLive, setConfirmLive] = useState(false);
+@@ -53,7 +56,7 @@ export function AutoTopbar({ liveOn, dryOn, breadth, notifCount = 0, onStartAll,
+       const res = await fetch("/api/engine", {
+         method: "POST",
+         headers: { "Content-Type": "application/json" },
+-        body: JSON.stringify({ action: on ? "liveStart" : "liveStop" }),
++        body: JSON.stringify({ action: on ? "liveStart" : "liveStop", venue }),
+       });
+       const j = (await res.json().catch(() => ({}))) as { ok?: boolean; note?: string; error?: string };
+       onLiveNote?.(j.ok === true, j.note ?? j.error ?? (j.ok ? "LIVE updated" : "live action failed"));
+@@ -90,14 +93,24 @@ export function AutoTopbar({ liveOn, dryOn, breadth, notifCount = 0, onStartAll,
+     }
+   }, []);
+ 
++  // VENUE-ROUTE — trạng thái key bybit/okx/mexc để hiện venue select khi xác nhận LIVE
++  const loadVenues = useCallback(async () => {
++    try {
++      const res = await fetch("/api/exchange-keys", { cache: "no-store" });
++      if (res.ok) setVenueStatuses((await res.json()) as Record<string, { configured: boolean }>);
++    } catch {
++      /* giu old */
++    }
++  }, []);
++
+   useEffect(() => {
+-    const initial = window.setTimeout(() => void loadBinance(), 0);
+-    const id = window.setInterval(() => void loadBinance(), 30_000);
++    const initial = window.setTimeout(() => { void loadBinance(); void loadVenues(); }, 0);
++    const id = window.setInterval(() => { void loadBinance(); void loadVenues(); }, 30_000);
+     return () => {
+       window.clearTimeout(initial);
+       window.clearInterval(id);
+     };
+-  }, [loadBinance]);
++  }, [loadBinance, loadVenues]);
+ 
+   const run = (kind: "start" | "stop") => () => {
+     if (busyRef.current) return;
+@@ -197,6 +210,26 @@ export function AutoTopbar({ liveOn, dryOn, breadth, notifCount = 0, onStartAll,
+             {liveBusy ? "…" : liveOn ? "LIVE" : confirmLive ? "XÁC NHẬN LIVE?" : "LIVE"}
+             {liveOn && <span className="ml-1 inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400 align-middle" aria-hidden />}
+           </button>
++          {(() => {
++            // VENUE-ROUTE — venue select chỉ hiện lúc xác nhận LIVE và có >1 sàn khả dụng
++            const configured = Object.entries(venueStatuses).filter(([, v]) => v.configured).map(([id]) => id);
++            const venueOptions = ["binance", ...configured];
++            if (!confirmLive || venueOptions.length < 2) return null;
++            return (
++              <select
++                value={venue}
++                onChange={(e) => setVenue(e.target.value)}
++                className="rounded-lg border border-amber-500/60 bg-zinc-950/80 px-1.5 py-1 font-mono text-[11px] font-bold uppercase text-amber-300 outline-none"
++                aria-label="Sàn mirror cho LIVE"
++              >
++                {venueOptions.map((v) => (
++                  <option key={v} value={v}>
++                    {v}
++                  </option>
++                ))}
++              </select>
++            );
++          })()}
+           <button
+             type="button"
+             onClick={clickDry}
+diff --git a/src/lib/db.ts b/src/lib/db.ts
+index 5353074..56864a3 100644
+--- a/src/lib/db.ts
++++ b/src/lib/db.ts
+@@ -74,7 +74,8 @@ const SCHEMA_SQL: string[] = [
+   // model Prisma to bootstrap tao DB khop schema.prisma 1:1.
+   `CREATE TABLE IF NOT EXISTS "CapitalState" ("id" TEXT NOT NULL PRIMARY KEY, "equity" REAL NOT NULL, "settled" REAL NOT NULL, "openMargin" REAL NOT NULL DEFAULT 0, "unrealized" REAL NOT NULL DEFAULT 0, "updatedAt" DATETIME NOT NULL)`,
+ 
+-  `CREATE TABLE IF NOT EXISTS "LiveBook" ("id" TEXT NOT NULL PRIMARY KEY, "symbol" TEXT NOT NULL, "side" TEXT NOT NULL, "entryPrice" REAL NOT NULL, "entryTime" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, "status" TEXT NOT NULL DEFAULT 'open', "qty" REAL NOT NULL, "notional" REAL NOT NULL DEFAULT 0, "leverage" REAL NOT NULL DEFAULT 1, "binanceOrderId" TEXT, "dryRunTradeId" TEXT, "exitPrice" REAL, "exitTime" DATETIME, "exitKind" TEXT, "binanceExitOrderId" TEXT, "movePct" REAL, "roePct" REAL, "balanceBefore" REAL, "balanceAfter" REAL, "note" TEXT, "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
++  // VENUE-ROUTE — LiveBook có cột venue (sàn thật của mirror, default binance)
++  `CREATE TABLE IF NOT EXISTS "LiveBook" ("id" TEXT NOT NULL PRIMARY KEY, "symbol" TEXT NOT NULL, "side" TEXT NOT NULL, "entryPrice" REAL NOT NULL, "entryTime" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, "status" TEXT NOT NULL DEFAULT 'open', "qty" REAL NOT NULL, "notional" REAL NOT NULL DEFAULT 0, "leverage" REAL NOT NULL DEFAULT 1, "binanceOrderId" TEXT, "dryRunTradeId" TEXT, "venue" TEXT NOT NULL DEFAULT 'binance', "exitPrice" REAL, "exitTime" DATETIME, "exitKind" TEXT, "binanceExitOrderId" TEXT, "movePct" REAL, "roePct" REAL, "balanceBefore" REAL, "balanceAfter" REAL, "note" TEXT, "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+   `CREATE INDEX IF NOT EXISTS "LiveBook_symbol_status_idx" ON "LiveBook"("symbol", "status")`,
+   `CREATE INDEX IF NOT EXISTS "LiveBook_status_entryTime_idx" ON "LiveBook"("status", "entryTime")`,
+ ];
+@@ -113,6 +114,9 @@ const SCHEMA_COLUMNS: { table: string; column: string; ddl: string }[] = [
+   { table: "VulcanBook", column: "stakeAmt", ddl: `ALTER TABLE "VulcanBook" ADD COLUMN "stakeAmt" REAL` },
+   { table: "WyckoffBook", column: "stakeAmt", ddl: `ALTER TABLE "WyckoffBook" ADD COLUMN "stakeAmt" REAL` },
+   { table: "LiquidBook", column: "stakeAmt", ddl: `ALTER TABLE "LiquidBook" ADD COLUMN "stakeAmt" REAL` },
++  // VENUE-ROUTE — cột venue của LiveBook cho DB đã tồn tại (default binance =
++  // mọi row cũ giữ nguyên hành vi mirror qua binance-live như trước)
++  { table: "LiveBook", column: "venue", ddl: `ALTER TABLE "LiveBook" ADD COLUMN "venue" TEXT NOT NULL DEFAULT 'binance'` },
+ ];
+ const MODEL_TABLES = ["User", "Post", "Suggestion", "FinetuneRun", "AutoTrade", "BcastVerdict", "SignalTotal", "DiveReport", "StrategyVariant", "ImproveEvent", "EvolveLog", "DryRunState", "VulcanBook", "WyckoffBook", "LiquidBook", "LiveBook", "CapitalState"];
+ /** exported for the /api health diagnostic */
+diff --git a/src/lib/engine.ts b/src/lib/engine.ts
+index 0f9c5e6..ccba684 100644
+--- a/src/lib/engine.ts
++++ b/src/lib/engine.ts
+@@ -86,6 +86,9 @@ import { getBooksFlags, setBooksFlags } from "./books-flags";
+ import { liveClose, liveOpen } from "./binance-live";
+ import { setOfficerMinScore } from "./llm";
+ import { binanceStatus, effectiveKeys, testBinanceKeys } from "./binance-keys";
++import { resolveVenue, venueClose, venueOpen, type LiveVenue } from "./venue-live"; // VENUE-ROUTE
++import { persistVenueTest, venueKeys } from "./exchanges/keys"; // VENUE-ROUTE
++import { testExchangeKeys } from "./exchange-keys"; // VENUE-ROUTE
+ import { XgbPoolNode, xgbPoolAvailable, xgbPoolSize } from "./xgb-pool-node";
+ import { labCfgOf, maybeAutoLab } from "./strategy-lab";
+ import { evolveInfo, evolveRound, evolveWatch, type EvolveBridge } from "./evolve";
+@@ -205,7 +208,7 @@ interface EnginePersisted {
+   /** 0.2.97 — LIVE mirror: true = moi trade giay open/close of book B is gui
+    *  MARKET order that qua Binance (bang LiveBook). Chi bat bang liveStart
+    *  (yeu cau key hop le + test OK + xac nhan tu UI); restart giu nguyen. */
+-  live: { on: boolean; confirmedAt: number | null };
++  live: { on: boolean; confirmedAt: number | null; venue: string | null }; // VENUE-ROUTE — venue của mirror hiện hành
+ }
+ 
+ interface EngineVolatile {
+@@ -297,7 +300,7 @@ function defaults(): { p: EnginePersisted; v: EngineVolatile } {
+       slPending: null,
+       slPendingById: {},
+       books: { a: true, c: true, d: true },
+-      live: { on: false, confirmedAt: null },
++      live: { on: false, confirmedAt: null, venue: null },
+     },
+     v: {
+       scan: null,
+@@ -335,7 +338,7 @@ function loadEngine(): void {
+     if (!p0.dcaById) p0.dcaById = {};
+     if (p0.dca?.id && !p0.dcaById[p0.dca.id]) p0.dcaById[p0.dca.id] = { count: p0.dca.count, stake0: p0.dca.stake0, prices: [...p0.dca.prices], entryOrig: p0.dca.entryOrig ?? p0.dca.prices[0], slOrigPct: p0.dca.slOrigPct };
+     if (!p0.books) p0.books = { a: true, c: true, d: true };
+-    if (!p0.live) p0.live = { on: false, confirmedAt: null };
++    if (!p0.live) p0.live = { on: false, confirmedAt: null, venue: null };
+     if (!p0.slPending) p0.slPending = null;
+     const v0 = g.__elliottEngine.v;
+     if (!Array.isArray(v0.statusLog)) v0.statusLog = [];
+@@ -398,7 +401,8 @@ function loadEngine(): void {
+         setBooksFlags(p.books);
+       }
+       if (raw.live && typeof raw.live === "object") {
+-        p.live = { on: raw.live.on === true, confirmedAt: typeof raw.live.confirmedAt === "number" ? raw.live.confirmedAt : null };
++        const rawLive = raw.live as { on?: unknown; confirmedAt?: unknown; venue?: unknown };
++        p.live = { on: rawLive.on === true, confirmedAt: typeof rawLive.confirmedAt === "number" ? rawLive.confirmedAt : null, venue: typeof rawLive.venue === "string" ? rawLive.venue : null };
+       }
+       if ((raw as any).trailById && typeof (raw as any).trailById === "object") (p as any).trailById = (raw as any).trailById;
+       if ((raw as any).slPendingById && typeof (raw as any).slPendingById === "object") (p as any).slPendingById = (raw as any).slPendingById;
+@@ -724,7 +728,8 @@ export async function closeTradeDirect(
+ function mirrorLiveOpen(symbol: string, side: "LONG" | "SHORT", tradeId: string, leverage: number, stakePct: number): void {
+   const { p } = eng();
+   if (!p.live.on) return;
+-  void liveOpen(symbol, side, tradeId, leverage, stakePct, `mirror ${new Date().toISOString()}`).then((r) => {
++  const venue: LiveVenue = resolveVenue(p.live.venue) ?? "binance"; // VENUE-ROUTE — mirror đi theo venue đã chọn lúc bật LIVE
++  void venueOpen(venue, symbol, side, tradeId, leverage, stakePct, `mirror ${new Date().toISOString()}`).then((r) => {
+     if (!r.ok) console.log(`[engine] live mirror OPEN was not executed — ${r.note}`);
+   });
+ }
+@@ -732,28 +737,42 @@ function mirrorLiveOpen(symbol: string, side: "LONG" | "SHORT", tradeId: string,
+ function mirrorLiveClose(symbol: string, side: "LONG" | "SHORT", tradeId: string, exitKind: string): void {
+   const { p } = eng();
+   if (!p.live.on) return;
+-  void liveClose(symbol, side, tradeId, exitKind).then((r) => {
++  const venue: LiveVenue = resolveVenue(p.live.venue) ?? "binance"; // VENUE-ROUTE — đóng trên cùng venue đã mở (match theo venue trong LiveBook)
++  void venueClose(venue, symbol, side, tradeId, exitKind).then((r) => {
+     if (!r.ok) console.log(`[engine] live mirror CLOSE was not executed — ${r.note}`);
+   });
+ }
+ 
+-/** On LIVE — yeu cau key Binance hop le (already test OK). Tra thong bao chot. */
+-export async function engineLiveStart(): Promise<{ ok: boolean; note: string }> {
++/** On LIVE — VENUE-ROUTE: binance yêu cầu key Binance hợp lệ (đã test OK);
++ *  bybit/okx/mexc yêu cầu key của venue đó (Exchange Connect) đã test OK. */
++export async function engineLiveStart(venueRaw?: unknown): Promise<{ ok: boolean; note: string }> {
+   const { p } = eng();
+-  if (!effectiveKeys()) return { ok: false, note: "Binance API key is not configured. Save a key in Binance API settings first." };
+-  const t = await testBinanceKeys();
+-  if (!t.ok) return { ok: false, note: `API key is not ready: ${t.note}` };
+-  if (t.canTrade === false) return { ok: false, note: "The API key does not have trading permission (canTrade=false)." };
+-  p.live = { on: true, confirmedAt: Date.now() };
++  const venue: LiveVenue = resolveVenue(venueRaw) ?? "binance";
++  if (venue === "binance") {
++    if (!effectiveKeys()) return { ok: false, note: "Binance API key is not configured. Save a key in Binance API settings first." };
++    const t = await testBinanceKeys();
++    if (!t.ok) return { ok: false, note: `API key is not ready: ${t.note}` };
++    if (t.canTrade === false) return { ok: false, note: "The API key does not have trading permission (canTrade=false)." };
++    p.live = { on: true, confirmedAt: Date.now(), venue: "binance" };
++    persistEngine();
++    console.warn(`[engine] LIVE MODE ENABLED — Book B paper orders will be mirrored as real Binance market orders (balance ${t.totalWalletBalance ?? "?"} USDT)`);
++    return { ok: true, note: `LIVE enabled — balance ${t.totalWalletBalance ?? "?"} USDT · all Book B paper orders will execute as real orders` };
++  }
++  const k = venueKeys(venue);
++  if (!k) return { ok: false, note: `${venue} API key is not configured. Save a key in Exchange Connect first.` };
++  const t = await testExchangeKeys(venue);
++  persistVenueTest(venue, { at: new Date().toISOString(), ok: t.ok, note: t.note });
++  if (!t.ok) return { ok: false, note: `${venue} API key is not ready: ${t.note}` };
++  p.live = { on: true, confirmedAt: Date.now(), venue };
+   persistEngine();
+-  console.warn(`[engine] LIVE MODE ENABLED — Book B paper orders will be mirrored as real Binance market orders (balance ${t.totalWalletBalance ?? "?"} USDT)`);
+-  return { ok: true, note: `LIVE enabled — balance ${t.totalWalletBalance ?? "?"} USDT · all Book B paper orders will execute as real orders` };
++  console.warn(`[engine] LIVE MODE ENABLED (${venue}) — Book B paper orders will be mirrored as real ${venue} market orders`);
++  return { ok: true, note: `LIVE enabled on ${venue} — ${t.note}` };
+ }
+ 
+ /** Off LIVE — not dao trade in progress open above san (mirror only bam dry-run). */
+ export function engineLiveStop(): { ok: boolean; note: string } {
+   const { p } = eng();
+-  p.live = { on: false, confirmedAt: p.live.confirmedAt };
++  p.live = { on: false, confirmedAt: p.live.confirmedAt, venue: null };
+   persistEngine();
+   console.warn("[engine] LIVE MODE OFF - mirror stopped; open live positions (if any) must be closed manually or matched by next dry-run");
+   return { ok: true, note: "LIVE disabled — dry-run continues normally." };
+diff --git a/src/lib/exchange-keys.ts b/src/lib/exchange-keys.ts
+index c648aff..26f8cc7 100644
+--- a/src/lib/exchange-keys.ts
++++ b/src/lib/exchange-keys.ts
+@@ -90,6 +90,14 @@ export function clearExchangeKeys(ex: ExchangeName): void {
+   writeStore(map);
+ }
+ 
++// VENUE-ROUTE — nhan ket qua test tu lop venue (exchanges/keys.ts persistVenueTest)
++export function persistExchangeTest(ex: ExchangeName, at: string, ok: boolean, note: string): void {
++  const map = readStore();
++  if (!map[ex]) return;
++  map[ex] = { ...map[ex]!, lastTest: { at, ok, note } };
++  writeStore(map);
++}
++
+ type TestResult = { ok: boolean; note: string };
+ 
+ async function testMexc(k: string, s: string): Promise<TestResult> {

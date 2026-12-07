@@ -74,7 +74,8 @@ const SCHEMA_SQL: string[] = [
   // model Prisma to bootstrap tao DB khop schema.prisma 1:1.
   `CREATE TABLE IF NOT EXISTS "CapitalState" ("id" TEXT NOT NULL PRIMARY KEY, "equity" REAL NOT NULL, "settled" REAL NOT NULL, "openMargin" REAL NOT NULL DEFAULT 0, "unrealized" REAL NOT NULL DEFAULT 0, "updatedAt" DATETIME NOT NULL)`,
 
-  `CREATE TABLE IF NOT EXISTS "LiveBook" ("id" TEXT NOT NULL PRIMARY KEY, "symbol" TEXT NOT NULL, "side" TEXT NOT NULL, "entryPrice" REAL NOT NULL, "entryTime" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, "status" TEXT NOT NULL DEFAULT 'open', "qty" REAL NOT NULL, "notional" REAL NOT NULL DEFAULT 0, "leverage" REAL NOT NULL DEFAULT 1, "binanceOrderId" TEXT, "dryRunTradeId" TEXT, "exitPrice" REAL, "exitTime" DATETIME, "exitKind" TEXT, "binanceExitOrderId" TEXT, "movePct" REAL, "roePct" REAL, "balanceBefore" REAL, "balanceAfter" REAL, "note" TEXT, "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+  // VENUE-ROUTE — LiveBook có cột venue (sàn thật của mirror, default binance)
+  `CREATE TABLE IF NOT EXISTS "LiveBook" ("id" TEXT NOT NULL PRIMARY KEY, "symbol" TEXT NOT NULL, "side" TEXT NOT NULL, "entryPrice" REAL NOT NULL, "entryTime" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, "status" TEXT NOT NULL DEFAULT 'open', "qty" REAL NOT NULL, "notional" REAL NOT NULL DEFAULT 0, "leverage" REAL NOT NULL DEFAULT 1, "binanceOrderId" TEXT, "dryRunTradeId" TEXT, "venue" TEXT NOT NULL DEFAULT 'binance', "exitPrice" REAL, "exitTime" DATETIME, "exitKind" TEXT, "binanceExitOrderId" TEXT, "movePct" REAL, "roePct" REAL, "balanceBefore" REAL, "balanceAfter" REAL, "note" TEXT, "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
   `CREATE INDEX IF NOT EXISTS "LiveBook_symbol_status_idx" ON "LiveBook"("symbol", "status")`,
   `CREATE INDEX IF NOT EXISTS "LiveBook_status_entryTime_idx" ON "LiveBook"("status", "entryTime")`,
 ];
@@ -113,6 +114,9 @@ const SCHEMA_COLUMNS: { table: string; column: string; ddl: string }[] = [
   { table: "VulcanBook", column: "stakeAmt", ddl: `ALTER TABLE "VulcanBook" ADD COLUMN "stakeAmt" REAL` },
   { table: "WyckoffBook", column: "stakeAmt", ddl: `ALTER TABLE "WyckoffBook" ADD COLUMN "stakeAmt" REAL` },
   { table: "LiquidBook", column: "stakeAmt", ddl: `ALTER TABLE "LiquidBook" ADD COLUMN "stakeAmt" REAL` },
+  // VENUE-ROUTE — cột venue của LiveBook cho DB đã tồn tại (default binance =
+  // mọi row cũ giữ nguyên hành vi mirror qua binance-live như trước)
+  { table: "LiveBook", column: "venue", ddl: `ALTER TABLE "LiveBook" ADD COLUMN "venue" TEXT NOT NULL DEFAULT 'binance'` },
 ];
 const MODEL_TABLES = ["User", "Post", "Suggestion", "FinetuneRun", "AutoTrade", "BcastVerdict", "SignalTotal", "DiveReport", "StrategyVariant", "ImproveEvent", "EvolveLog", "DryRunState", "VulcanBook", "WyckoffBook", "LiquidBook", "LiveBook", "CapitalState"];
 /** exported for the /api health diagnostic */

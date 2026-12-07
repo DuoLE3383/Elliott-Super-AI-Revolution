@@ -40,6 +40,9 @@ export function AutoTopbar({ liveOn, dryOn, breadth, notifCount = 0, onStartAll,
   const [binance, setBinance] = useState<BinanceStatus | null>(null);
   const [busy, setBusy] = useState<"start" | "stop" | null>(null);
   const busyRef = useRef(false);
+  // VENUE-ROUTE — chọn sàn mirror khi bật LIVE (binance + venue đã cấu hình key)
+  const [venueStatuses, setVenueStatuses] = useState<Record<string, { configured: boolean }>>({});
+  const [venue, setVenue] = useState("binance");
 
   // ── LIVE toggle — hai buoc xac nhan, goi /api/engine liveStart/liveStop ──
   const [confirmLive, setConfirmLive] = useState(false);
@@ -53,7 +56,7 @@ export function AutoTopbar({ liveOn, dryOn, breadth, notifCount = 0, onStartAll,
       const res = await fetch("/api/engine", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: on ? "liveStart" : "liveStop" }),
+        body: JSON.stringify({ action: on ? "liveStart" : "liveStop", venue }),
       });
       const j = (await res.json().catch(() => ({}))) as { ok?: boolean; note?: string; error?: string };
       onLiveNote?.(j.ok === true, j.note ?? j.error ?? (j.ok ? "LIVE updated" : "live action failed"));
@@ -90,14 +93,24 @@ export function AutoTopbar({ liveOn, dryOn, breadth, notifCount = 0, onStartAll,
     }
   }, []);
 
+  // VENUE-ROUTE — trạng thái key bybit/okx/mexc để hiện venue select khi xác nhận LIVE
+  const loadVenues = useCallback(async () => {
+    try {
+      const res = await fetch("/api/exchange-keys", { cache: "no-store" });
+      if (res.ok) setVenueStatuses((await res.json()) as Record<string, { configured: boolean }>);
+    } catch {
+      /* giu old */
+    }
+  }, []);
+
   useEffect(() => {
-    const initial = window.setTimeout(() => void loadBinance(), 0);
-    const id = window.setInterval(() => void loadBinance(), 30_000);
+    const initial = window.setTimeout(() => { void loadBinance(); void loadVenues(); }, 0);
+    const id = window.setInterval(() => { void loadBinance(); void loadVenues(); }, 30_000);
     return () => {
       window.clearTimeout(initial);
       window.clearInterval(id);
     };
-  }, [loadBinance]);
+  }, [loadBinance, loadVenues]);
 
   const run = (kind: "start" | "stop") => () => {
     if (busyRef.current) return;
@@ -197,6 +210,26 @@ export function AutoTopbar({ liveOn, dryOn, breadth, notifCount = 0, onStartAll,
             {liveBusy ? "…" : liveOn ? "LIVE" : confirmLive ? "XÁC NHẬN LIVE?" : "LIVE"}
             {liveOn && <span className="ml-1 inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400 align-middle" aria-hidden />}
           </button>
+          {(() => {
+            // VENUE-ROUTE — venue select chỉ hiện lúc xác nhận LIVE và có >1 sàn khả dụng
+            const configured = Object.entries(venueStatuses).filter(([, v]) => v.configured).map(([id]) => id);
+            const venueOptions = ["binance", ...configured];
+            if (!confirmLive || venueOptions.length < 2) return null;
+            return (
+              <select
+                value={venue}
+                onChange={(e) => setVenue(e.target.value)}
+                className="rounded-lg border border-amber-500/60 bg-zinc-950/80 px-1.5 py-1 font-mono text-[11px] font-bold uppercase text-amber-300 outline-none"
+                aria-label="Sàn mirror cho LIVE"
+              >
+                {venueOptions.map((v) => (
+                  <option key={v} value={v}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+            );
+          })()}
           <button
             type="button"
             onClick={clickDry}
