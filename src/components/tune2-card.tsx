@@ -180,7 +180,7 @@ export function Tune2Card({ lang, onBcfgApplied, pushToast }: Props) {
 
         {/* 2) bang Strategy | Current RR | Quality Floor | Recommendation */}
         <div className="overflow-hidden rounded-md border border-white/10 bg-black/60">
-          <div className="grid grid-cols-[minmax(0,1.4fr)_0.8fr_1fr_1.3fr] gap-x-2 border-b border-[#1e2d4d]/70 bg-[#0d1526] px-3 py-2 text-[10px] font-bold uppercase tracking-wide text-zinc-500">
+          <div className="grid grid-cols-[minmax(0,1.5fr)_56px_64px_112px] gap-x-2 border-b border-[#1e2d4d]/70 bg-[#0d1526] px-3 py-2 text-[10px] font-bold uppercase tracking-wide text-zinc-500">
             <span>→ Strategy</span>
             <span className="text-right">Current RR</span>
             <span className="text-right">Quality Floor</span>
@@ -194,7 +194,7 @@ export function Tune2Card({ lang, onBcfgApplied, pushToast }: Props) {
             const pending = isReal ? pendingOf(book) : 0;
             const rec: "keep" | "up" | "wait" = !isReal || !stats || (stats.n ?? 0) < TUNE2_MIN_N ? "wait" : pending > 0 ? "up" : "keep";
             return (
-              <div key={book} className="grid grid-cols-[minmax(0,1.4fr)_0.8fr_1fr_1.3fr] items-center gap-x-2 border-b border-[#16233f]/60 px-3 py-2.5 last:border-b-0">
+              <div key={book} className="grid grid-cols-[minmax(0,1.5fr)_56px_64px_112px] items-center gap-x-2 border-b border-[#16233f]/60 px-3 py-2.5 last:border-b-0">
                 <span className="flex min-w-0 items-center gap-2">
                   <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border font-mono text-[11px] font-black ${meta.badge}`}>{meta.letter}</span>
                   <span className="whitespace-normal leading-snug text-[12px] font-semibold text-zinc-100">{t(lang, meta.nameKey)}</span>

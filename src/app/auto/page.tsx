@@ -417,7 +417,7 @@ export default function AutoPage() {
   const opensCount = auto?.opens?.length ?? (auto?.open ? 1 : 0);
 
   return (
-    <div className="relative flex min-h-screen flex-col bg-[#05070d] font-mono text-zinc-200 xl:h-screen xl:overflow-hidden">
+    <div className="relative flex min-h-screen flex-col bg-[#05070d] font-mono text-zinc-200 lg:h-screen lg:overflow-hidden">
       {/* DESK-CHROME: nen + CRT glow giong /desk */}
       <div className="crt-glow pointer-events-none fixed inset-0 z-0" aria-hidden="true" />
       {/* nav dung chung 5 trang — above same, full width */}
@@ -437,62 +437,53 @@ export default function AutoPage() {
           onLiveNote={(ok, note) => pushToastRef.current({ kind: ok ? "success" : "error", text: note })}
         />
 
-        <main className="w-full flex-1 px-2 py-2.5 sm:px-3 xl:min-h-0 xl:overflow-hidden">
-          <div className="grid items-start gap-2.5 xl:h-full xl:grid-cols-2 xl:grid-rows-[auto_auto_minmax(0,1fr)]">
-            <div className="space-y-2.5 xl:col-span-2">
-          {/* Setting Binance API — open tu pill "Binance API" above Topbar */}
-          {apiCardOpen && (
-            <BinanceApiCard lang={lang} />
-          )}
+        <main className="flex min-h-0 flex-1 flex-col gap-2.5 px-2 py-2.5 sm:px-3 xl:h-[calc(100dvh-96px)] xl:overflow-hidden">
+          <div className="shrink-0 space-y-2.5">
+            {apiCardOpen && <BinanceApiCard lang={lang} />}
+            <CommandBrief dryOn={cfg.on} liveOn={liveOn} />
+          </div>
 
-          {/* MINLINE: MetricTiles da chuyen len topbar (metric-inline.tsx) */}
-          <CommandBrief dryOn={cfg.on} liveOn={liveOn} />
+          <div className="shrink-0 rounded-md border border-white/10 bg-black/70 p-2.5">
+            <StrategyCards
+              lang={lang}
+              cfgOn={cfg.on}
+              onCfgPatch={(patch) => patchCfg(patch as Partial<AutoConfig>)}
+              onCfgToggle={(on) => patchCfg({ on })}
+              books={books}
+              onToggleBooks={patchBooks}
+              onPushToast={pushToast}
+            />
+          </div>
+
+          <div className="min-h-0 flex-1 overflow-y-auto rounded-md border border-white/10 bg-black/70 p-2.5 desk-scroll">
+            <Tune2Card
+              lang={lang}
+              onBcfgApplied={(patch) => patchCfg(patch as Partial<AutoConfig>)}
+              pushToast={pushToast}
+            />
+          </div>
+
+          <div className="grid shrink-0 gap-2.5 xl:h-[40%] xl:min-h-[300px] xl:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">
+            <div className="min-h-0 overflow-y-auto rounded-md border border-white/10 bg-black/70 p-2.5 desk-scroll">
+              <AutoPanel
+                lang={lang}
+                pairs={allPairs}
+                leverage={settings.leverage}
+                onLeverageChange={(lev) =>
+                  setSettings((s) => ({ ...s, leverage: Math.max(1, Math.min(MAX_LEVERAGE, Math.round(lev) || 1)) }))
+                }
+                tickers={tickers}
+                settings={settings}
+                cfg={cfg}
+                onCfgChange={patchCfg}
+                books={books}
+                syncReady={booksReady}
+                onPickPair={handlePickPair}
+                pushToast={pushToast}
+              />
             </div>
-
-            <div className="rounded-md border border-white/10 bg-black/70 p-2.5 xl:col-span-2 xl:max-h-[62vh] xl:overflow-y-auto desk-scroll">{/* DESKMERGE: Strategy + Level-2 chung 1 o */}
-          {/* Strategy Control Center — 4 card A/B/C/D + Auto-Flip */}
-          <StrategyCards
-            lang={lang}
-            cfgOn={cfg.on}
-            onCfgPatch={(patch) => patchCfg(patch as Partial<AutoConfig>)}
-            onCfgToggle={(on) => patchCfg({ on })}
-            books={books}
-            onToggleBooks={patchBooks}
-            onPushToast={pushToast}
-          />
-
-          {/* Level-2 Upgrade — RR & Quality Floor */}
-          <Tune2Card
-            lang={lang}
-            onBcfgApplied={(patch) => patchCfg(patch as Partial<AutoConfig>)}
-            pushToast={pushToast}
-          />
-            </div>
-
-            <div className="flex min-h-0 flex-col gap-2.5 xl:col-start-2 xl:row-start-3 xl:overflow-y-auto desk-scroll">
-
-          {/* analytics chi tiet book B */}
-          <AutoAnalyticsSection lang={lang} />
-            </div>
-
-            <div className="min-w-0 xl:col-start-1 xl:row-start-3 xl:overflow-y-auto desk-scroll">
-          {/* AI Agents & Auto Settings (tab) + Positions & Performance */}
-          <AutoPanel
-            lang={lang}
-            pairs={allPairs}
-            leverage={settings.leverage}
-            onLeverageChange={(lev) =>
-              setSettings((s) => ({ ...s, leverage: Math.max(1, Math.min(MAX_LEVERAGE, Math.round(lev) || 1)) }))
-            }
-            tickers={tickers}
-            settings={settings}
-            cfg={cfg}
-            onCfgChange={patchCfg}
-            books={books}
-            syncReady={booksReady}
-            onPickPair={handlePickPair}
-            pushToast={pushToast}
-          />
+            <div className="min-h-0 overflow-y-auto rounded-md border border-white/10 bg-black/70 p-2.5 desk-scroll">
+              <AutoAnalyticsSection lang={lang} />
             </div>
           </div>
         </main>
