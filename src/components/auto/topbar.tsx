@@ -235,25 +235,25 @@ export function AutoTopbar({ liveOn, dryOn, breadth, notifCount = 0, onStartAll,
 
         <div className="flex-1" />
 
-        {/* START ALL / STOP ALL */}
-        <div className="flex items-center gap-2">
+        {/* START ALL / STOP ALL — compact flat pills, no gradient glow */}
+        <div className="flex items-center gap-1.5">
           <Button
             size="sm"
             onClick={run("start")}
             disabled={busy != null}
-            className="h-9 gap-1.5 rounded-xl border border-emerald-400/40 bg-gradient-to-b from-emerald-500 to-emerald-700 px-4 text-[10px] font-bold text-white shadow-[0_0_16px_rgba(16,185,129,0.35)] hover:from-emerald-400 hover:to-emerald-600 disabled:opacity-60"
+            className="h-7 gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-600/20 px-2.5 text-[10px] font-bold text-emerald-300 hover:bg-emerald-600/30 disabled:opacity-60"
           >
-            <Play className="h-3.5 w-3.5 fill-current" />
-            START ALL
+            <Play className="h-3 w-3 fill-current" />
+            START
           </Button>
           <Button
             size="sm"
             onClick={run("stop")}
             disabled={busy != null}
-            className="h-9 gap-1.5 rounded-xl border border-rose-400/40 bg-gradient-to-b from-rose-500 to-rose-700 px-4 text-[10px] font-bold text-white shadow-[0_0_16px_rgba(244,63,94,0.3)] hover:from-rose-400 hover:to-rose-600 disabled:opacity-60"
+            className="h-7 gap-1.5 rounded-lg border border-rose-500/40 bg-rose-600/20 px-2.5 text-[10px] font-bold text-rose-300 hover:bg-rose-600/30 disabled:opacity-60"
           >
-            <Square className="h-3 w-3 fill-current" />
-            STOP ALL
+            <Square className="h-2.5 w-2.5 fill-current" />
+            STOP
           </Button>
         </div>
 
