@@ -835,6 +835,7 @@ async function loadTradeLessons(): Promise<Map<string, TradeLesson[]>> {
     for (const t of closed) {
       if (!t.exitTime) continue;
       if ((t as any).methodId === "force") continue; // chi bo force, giu NULL
+      if (isFlashMethod((t as any).methodId)) continue; // TACH FLASH - XGB lessons chi tu so chinh
       const key = `${t.symbol}|${t.interval}`;
       const lst = map.get(key) ?? [];
       if (lst.length < 40) {
@@ -1593,7 +1594,7 @@ async function llmGate(
     let dcaOpen = false;
     if (!opts?.isFlip) {
       const active = await withTimeout(db.autoTrade.findFirst({
-        where: { symbol: row.symbol, status: "open" },
+        where: { symbol: row.symbol, status: "open", OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] },
         select: { id: true, entryPrice: true, stakePct: true, slPct: true },
       }), Math.max(1, reviewDeadline - Date.now()));
       if (active) {
@@ -3108,7 +3109,7 @@ const evolveBridge: EvolveBridge = {
   },
   closedSince: async (at) => {
     const rows = await db.autoTrade.findMany({
-      where: { status: "closed", exitTime: { gte: at } },
+      where: { status: "closed", exitTime: { gte: at }, OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] },
       select: { pnlPct: true },
     });
     const n = rows.length;

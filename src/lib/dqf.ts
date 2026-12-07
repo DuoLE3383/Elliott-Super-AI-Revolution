@@ -279,7 +279,7 @@ let measureCache: { at: number; rows: TradeRow[] } | null = null;
 async function measureSession(): Promise<TradeRow[]> {
   if (measureCache && Date.now() - measureCache.at < DQF_MEASURE_TTL_MS) return measureCache.rows;
   const rows = await db.autoTrade.findMany({
-    where: { status: "closed", pnlPct: { not: null } },
+    where: { status: "closed", pnlPct: { not: null }, OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] },
     select: { pnlPct: true, auc: true, acc: true, score: true },
   });
   measureCache = { at: Date.now(), rows };

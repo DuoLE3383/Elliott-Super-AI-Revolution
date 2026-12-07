@@ -91,7 +91,7 @@ export function saveAgentState(s: AgentState): void {
 
 export async function measureMethods(): Promise<MethodStats[]> {
   const rows = await db.autoTrade.findMany({
-    where: { status: "closed" },
+    where: { status: "closed", OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] },
     select: { methodId: true, pnlPct: true },
   });
   const map = new Map<string, { n: number; wins: number; net: number; winSum: number; lossSum: number }>();
@@ -201,7 +201,7 @@ export function aggStats(methodId: string, pnls: number[]): MethodStats {
  *  Null when not yet has closed trade nao. */
 export async function measureRecent(take = AGENT_RECENT_WINDOW): Promise<MethodStats | null> {
   const rows = await db.autoTrade.findMany({
-    where: { status: "closed", exitTime: { not: null } },
+    where: { status: "closed", exitTime: { not: null }, OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] },
     select: { pnlPct: true },
     orderBy: { exitTime: "desc" },
     take,

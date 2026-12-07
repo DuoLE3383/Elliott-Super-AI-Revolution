@@ -28,7 +28,7 @@ export async function buildAuditLedger(base?: number): Promise<{ rows: number; f
     anchor = wallet?.capital ?? 1000;
   }
   const trades = await db.autoTrade.findMany({
-    where: { status: "closed", exitTime: { not: null } },
+    where: { status: "closed", exitTime: { not: null }, OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] },
     orderBy: { exitTime: "asc" },
   });
   const out: AuditRow[] = [];

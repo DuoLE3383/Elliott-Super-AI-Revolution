@@ -215,7 +215,7 @@ export async function activePromotion(): Promise<{
  *  ro most, should dung no lam san backtest chung. */
 async function wrongDirGlobal(): Promise<{ nSL: number; nWrong: number; nMid: number; nMaeThieu: number; nUnmeasured: number; nWinSkipped: number; rate: number; lossOnly: boolean; byRegime: Array<{ regime: string; nSL: number; nWrong: number; rate: number }> }> {
   const rows = await db.autoTrade.findMany({
-    where: { status: "closed", exitKind: "sl", autopsy: { not: null } },
+    where: { status: "closed", exitKind: "sl", autopsy: { not: null }, OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] },
     orderBy: { exitTime: "desc" }, take: 100,
     select: { slPct: true, tpPct: true, pnlPct: true, autopsy: true },
   });
@@ -381,7 +381,7 @@ export async function evolveRound(bridge: EvolveBridge): Promise<EvolveOutcome> 
           }));
         const tried = await db.evolveLog.findMany({ orderBy: { createdAt: "desc" }, take: 6 });
         const trades = await db.autoTrade.findMany({
-          where: { status: "closed" },
+          where: { status: "closed", OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] },
           orderBy: { exitTime: "desc" },
           take: 10,
           select: { symbol: true, side: true, pnlPct: true, exitKind: true },

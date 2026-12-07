@@ -261,7 +261,11 @@ function equityAll(events: Array<{ book: BookKey; exitTime: Date | null; entryTi
 }
 
 export async function readAutoState(): Promise<AutoState> {
-  const rows = await db.autoTrade.findMany({ orderBy: { createdAt: "desc" }, take: 200 });
+  // TACH FLASH - /auto book (positions + history) never lists flash rows
+  const rows = await db.autoTrade.findMany({
+    where: { OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] },
+    orderBy: { createdAt: "desc" }, take: 200,
+  });
   // win-rate table aggregates the ENTIRE closed history, not just the last 200
   const allClosed = await db.autoTrade.findMany({
     where: { status: "closed" },

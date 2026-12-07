@@ -85,7 +85,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "symbol, interval, entryPrice required" }, { status: 400 });
   }
 
-  const existing = await db.autoTrade.findFirst({ where: { status: { in: ["open", "pending"] }, symbol, interval } });
+  // TACH FLASH - a flash position on the same pair must not block a manual open
+  const existing = await db.autoTrade.findFirst({ where: { status: { in: ["open", "pending"] }, symbol, interval, OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] } });
   if (existing) {
     return NextResponse.json({ error: "position_open", open: serialize(existing) }, { status: 409 });
   }

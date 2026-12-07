@@ -1,0 +1,128 @@
+--- a/src/lib/autostate.ts
++++ b/src/lib/autostate.ts
+@@ -261,7 +261,11 @@
+ }
+ 
+ export async function readAutoState(): Promise<AutoState> {
+-  const rows = await db.autoTrade.findMany({ orderBy: { createdAt: "desc" }, take: 200 });
++  // TACH FLASH - /auto book (positions + history) never lists flash rows
++  const rows = await db.autoTrade.findMany({
++    where: { OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] },
++    orderBy: { createdAt: "desc" }, take: 200,
++  });
+   // win-rate table aggregates the ENTIRE closed history, not just the last 200
+   const allClosed = await db.autoTrade.findMany({
+     where: { status: "closed" },
+--- a/src/app/api/autotrade/route.ts
++++ b/src/app/api/autotrade/route.ts
+@@ -85,7 +85,8 @@
+     return NextResponse.json({ error: "symbol, interval, entryPrice required" }, { status: 400 });
+   }
+ 
+-  const existing = await db.autoTrade.findFirst({ where: { status: { in: ["open", "pending"] }, symbol, interval } });
++  // TACH FLASH - a flash position on the same pair must not block a manual open
++  const existing = await db.autoTrade.findFirst({ where: { status: { in: ["open", "pending"] }, symbol, interval, OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] } });
+   if (existing) {
+     return NextResponse.json({ error: "position_open", open: serialize(existing) }, { status: 409 });
+   }
+--- a/src/lib/dqf.ts
++++ b/src/lib/dqf.ts
+@@ -279,7 +279,7 @@
+ async function measureSession(): Promise<TradeRow[]> {
+   if (measureCache && Date.now() - measureCache.at < DQF_MEASURE_TTL_MS) return measureCache.rows;
+   const rows = await db.autoTrade.findMany({
+-    where: { status: "closed", pnlPct: { not: null } },
++    where: { status: "closed", pnlPct: { not: null }, OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] },
+     select: { pnlPct: true, auc: true, acc: true, score: true },
+   });
+   measureCache = { at: Date.now(), rows };
+--- a/src/lib/evolve.ts
++++ b/src/lib/evolve.ts
+@@ -215,7 +215,7 @@
+  *  ro most, should dung no lam san backtest chung. */
+ async function wrongDirGlobal(): Promise<{ nSL: number; nWrong: number; nMid: number; nMaeThieu: number; nUnmeasured: number; nWinSkipped: number; rate: number; lossOnly: boolean; byRegime: Array<{ regime: string; nSL: number; nWrong: number; rate: number }> }> {
+   const rows = await db.autoTrade.findMany({
+-    where: { status: "closed", exitKind: "sl", autopsy: { not: null } },
++    where: { status: "closed", exitKind: "sl", autopsy: { not: null }, OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] },
+     orderBy: { exitTime: "desc" }, take: 100,
+     select: { slPct: true, tpPct: true, pnlPct: true, autopsy: true },
+   });
+@@ -381,7 +381,7 @@
+           }));
+         const tried = await db.evolveLog.findMany({ orderBy: { createdAt: "desc" }, take: 6 });
+         const trades = await db.autoTrade.findMany({
+-          where: { status: "closed" },
++          where: { status: "closed", OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] },
+           orderBy: { exitTime: "desc" },
+           take: 10,
+           select: { symbol: true, side: true, pnlPct: true, exitKind: true },
+--- a/src/lib/self-improve.ts
++++ b/src/lib/self-improve.ts
+@@ -91,7 +91,7 @@
+ 
+ export async function measureMethods(): Promise<MethodStats[]> {
+   const rows = await db.autoTrade.findMany({
+-    where: { status: "closed" },
++    where: { status: "closed", OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] },
+     select: { methodId: true, pnlPct: true },
+   });
+   const map = new Map<string, { n: number; wins: number; net: number; winSum: number; lossSum: number }>();
+@@ -201,7 +201,7 @@
+  *  Null when not yet has closed trade nao. */
+ export async function measureRecent(take = AGENT_RECENT_WINDOW): Promise<MethodStats | null> {
+   const rows = await db.autoTrade.findMany({
+-    where: { status: "closed", exitTime: { not: null } },
++    where: { status: "closed", exitTime: { not: null }, OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] },
+     select: { pnlPct: true },
+     orderBy: { exitTime: "desc" },
+     take,
+--- a/src/lib/tune2.ts
++++ b/src/lib/tune2.ts
+@@ -132,7 +132,7 @@
+     return toTune2Stats(statsFromRois(rows.map((r) => ({ side: r.side, roi: r.roePct }))));
+   });
+   out.b = await one(async () => {
+-    const rows = await db.autoTrade.findMany({ where: { status: "closed" }, select: { side: true, pnlPct: true } });
++    const rows = await db.autoTrade.findMany({ where: { status: "closed", OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] }, select: { side: true, pnlPct: true } });
+     return toTune2Stats(statsFromRois(rows.map((r) => ({ side: r.side, roi: r.pnlPct }))));
+   });
+   out.c = await one(async () => {
+--- a/src/lib/engine.ts
++++ b/src/lib/engine.ts
+@@ -835,6 +835,7 @@
+     for (const t of closed) {
+       if (!t.exitTime) continue;
+       if ((t as any).methodId === "force") continue; // chi bo force, giu NULL
++      if (isFlashMethod((t as any).methodId)) continue; // TACH FLASH - XGB lessons chi tu so chinh
+       const key = `${t.symbol}|${t.interval}`;
+       const lst = map.get(key) ?? [];
+       if (lst.length < 40) {
+@@ -1593,7 +1594,7 @@
+     let dcaOpen = false;
+     if (!opts?.isFlip) {
+       const active = await withTimeout(db.autoTrade.findFirst({
+-        where: { symbol: row.symbol, status: "open" },
++        where: { symbol: row.symbol, status: "open", OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] },
+         select: { id: true, entryPrice: true, stakePct: true, slPct: true },
+       }), Math.max(1, reviewDeadline - Date.now()));
+       if (active) {
+@@ -3108,7 +3109,7 @@
+   },
+   closedSince: async (at) => {
+     const rows = await db.autoTrade.findMany({
+-      where: { status: "closed", exitTime: { gte: at } },
++      where: { status: "closed", exitTime: { gte: at }, OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] },
+       select: { pnlPct: true },
+     });
+     const n = rows.length;
+--- a/src/lib/audit-ledger.ts
++++ b/src/lib/audit-ledger.ts
+@@ -28,7 +28,7 @@
+     anchor = wallet?.capital ?? 1000;
+   }
+   const trades = await db.autoTrade.findMany({
+-    where: { status: "closed", exitTime: { not: null } },
++    where: { status: "closed", exitTime: { not: null }, OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] },
+     orderBy: { exitTime: "asc" },
+   });
+   const out: AuditRow[] = [];
