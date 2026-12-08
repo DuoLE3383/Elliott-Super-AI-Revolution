@@ -26,6 +26,7 @@ import { StrategyCards } from "@/components/strategy-cards";
 import { Tune2Card } from "@/components/tune2-card";
 import { t, type Lang } from "@/lib/i18n";
 import { fetchAutoState, loadAutoConfig, saveAutoConfig, AUTO_DEFAULTS, type AutoConfig, type AutoState } from "@/lib/autotrade";
+import { usePriceStream, mergeLivePrices } from "@/lib/use-price-stream";
 import type { BookStats, EquityPoint, LiveStats } from "@/lib/arena";
 import {
   DEFAULT_SETTINGS,
@@ -368,6 +369,24 @@ export default function AutoPage() {
       window.clearInterval(id);
     };
   }, [pairListKey]);
+
+  // ── PRICE STREAM — giá từng giây từ WS chính (Mark/PnL vị thế nhảy realtime) ──
+  // Poll REST 5s ở trên vẫn giữ: nó cung cấp changePct/high/low mốc 24h và là
+  // fallback khi SSE đứt. Giá WS merge đè price từng giây giữa hai lần poll —
+  // bảng vị thế (auto-panel-positions dùng tickers[symbol].price làm Mark) nhay
+  // realtime như chart chính. Symbol perp chuẩn (1000PEPEUSDT) copy ngược giá
+  // về key legacy (PEPEUSDT) để lệnh lưu tên cũ cũng cập nhật theo giây.
+  const reverseAlias = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const s of pairListKey.split(",")) {
+      const al = aliasFuturesSymbol(s);
+      if (al && al !== s) m.set(al, s);
+    }
+    return m;
+  }, [pairListKey]);
+  usePriceStream(pairListKey, (prices) => {
+    setTickers((prev) => mergeLivePrices(prev, prices, reverseAlias));
+  });
 
   // ── du lieu tiles: arena (45s) + autotrade (30s) ───────────────────────────
   const [arena, setArena] = useState<ArenaTiles | null>(null);

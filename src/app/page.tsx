@@ -25,6 +25,7 @@ import { fmtPct, fmtPrice, fmtTime, symbolLabel, t, type Lang } from "@/lib/i18n
 import type { AutoTradeRow } from "@/lib/autotrade";
 import { LIVE_REPAIR_MS } from "@/lib/params";
 import { mergeTail, type LiveSrc } from "@/lib/live-stream";
+import { usePriceStream, mergeLivePrices } from "@/lib/use-price-stream";
 import { fetchView, type ViewPayload } from "@/lib/view";
 import {
   DEFAULT_SETTINGS,
@@ -367,6 +368,15 @@ export default function Home() {
             up: prevLive ? candle.c >= prevLive.price : candle.c >= candle.o,
           }));
           setUpdatedAt(Date.now());
+          // GIÁ TỪNG GIÂY cho header/strip: candle close = lastPrice realtime.
+          // Cập nhật luôn tickers map + liveTicker (24h stats giữ mốc cũ, chỉ
+          // đổi price/changePct) — không chờ poll 30s.
+          setTickers((prev) => mergeLivePrices(prev, { [symbol]: candle.c }));
+          setLiveTicker((tk0) => {
+            if (!tk0 || !(tk0.price > 0) || Math.abs(tk0.price - candle.c) < candle.c * 1e-9) return tk0;
+            const anchor = tk0.price / (1 + (tk0.changePct ?? 0) / 100);
+            return { ...tk0, price: candle.c, changePct: anchor > 0 ? (candle.c / anchor - 1) * 100 : tk0.changePct };
+          });
         }
         if (d.tk && d.tk.price > 0) setLiveTicker(d.tk);
         setLiveMode(d.src);
@@ -975,6 +985,22 @@ export default function Home() {
       window.clearInterval(id);
     };
   }, [pairListKey]);
+
+  // ── PRICE STREAM — giá từng giây cho strip + watchlist (WS chính) ──────────
+  // Poll REST 30s ở trên vẫn giữ làm mốc 24h (changePct/high/low) và fallback.
+  // Giá WS (server bám Bybit — src/lib/price-hub.ts) merge đè price giữa hai
+  // lần poll; key legacy (PEPEUSDT) nhận giá ngược từ key perp (1000PEPEUSDT).
+  const reverseAlias = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const s of pairListKey.split(",")) {
+      const al = aliasFuturesSymbol(s);
+      if (al && al !== s) m.set(al, s);
+    }
+    return m;
+  }, [pairListKey]);
+  usePriceStream(pairListKey, (prices) => {
+    setTickers((prev) => mergeLivePrices(prev, prices, reverseAlias));
+  });
 
   // ── open auto position (lightweight, 5s) for KPI right panel ──────────────
   useEffect(() => {
