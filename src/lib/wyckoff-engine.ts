@@ -738,7 +738,7 @@ async function wyckoffTick(): Promise<void> {
       "",
       `⚖️ Leverage ×1 · Stake 10% of Balance`,
       "",
-      ...(unifiedBalC != null ? [`💰 Balance <b>${unifiedBalC.toFixed(2)}</b> USDT`] : []),
+      ...(unifiedBalC != null ? [`💰 Total: <b>${unifiedBalC.toFixed(2)}</b> USDT`] : []),
       ].join("\n"),
       "HTML",
       { dedupeKey: `open:C:${pick.sym}:${entry}` },

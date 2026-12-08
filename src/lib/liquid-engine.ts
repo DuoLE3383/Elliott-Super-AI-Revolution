@@ -222,7 +222,7 @@ export async function startLiquidEngine(symbols: string[]) {
       "",
       `⚖️ Leverage ×3 · Stake 10% of Balance`,
       "",
-      ...(unifiedBalD != null ? [`💰 Balance <b>${unifiedBalD.toFixed(2)}</b> USDT`] : []),
+      ...(unifiedBalD != null ? [`💰 Total: <b>${unifiedBalD.toFixed(2)}</b> USDT`] : []),
       ].join("\n"),
       "HTML",
       { dedupeKey: `open:D:${sym}:${tf}:${entry}` },

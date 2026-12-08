@@ -96,8 +96,7 @@ export const msgOpen = (r: AutoTradeRow, equity: number, atrNote?: string, displ
       : `📊 Model: ${probTxt(r.side, r.prob ?? 0)} · AUC ${(r.auc ?? 0).toFixed(2)} · ACC ${(r.acc ?? 0).toFixed(2)}% · Score ${(r.score ?? 0).toFixed(2)}`,
   );
   lines.push("");
-  lines.push(`💰 Balance <b>${(displayBalance ?? equity).toFixed(2)}</b> USDT`);
-  if (walletInfo) lines.push(`🔒 Locked <b>${walletInfo.locked.toFixed(2)}</b> USDT · Available <b>${walletInfo.available.toFixed(2)}</b> USDT`);
+  lines.push(`💰 Total: <b>${(displayBalance ?? equity).toFixed(2)}</b> USDT`);
   return lines.join("\n");
 };
 
@@ -265,7 +264,7 @@ export const msgLossStreak = (
     HR,
     "",
     `📉 Recent losses (newest first): ${shown.join(" · ")}`,
-    `💰 Balance: <b>${equity != null ? eqTxt(equity) : "—"}</b> USDT · Streak ROI <b>${net >= 0 ? "+" : ""}${net.toFixed(2)}%</b>`,
+    `💰 Total: <b>${equity != null ? eqTxt(equity) : "—"}</b> USDT · Streak ROI <b>${net >= 0 ? "+" : ""}${net.toFixed(2)}%</b>`,
     "",
     `🧠 Action: regime mismatch? Check /ai — entry gates, flip cooldown, or pause auto.`,
   ].join("\n");
@@ -284,7 +283,7 @@ export const msgDrawdown = (
     `🔴 <b>ALERT · DRAWDOWN — Balance ${x.ddPct.toFixed(2)}% under the 24h peak</b>`,
     HR,
     "",
-    `💰 Balance <b>${eqTxt(x.nowEq)}</b> USDT · 24h peak ${eqTxt(x.peak)} → alert level ${eqTxt(x.level)}`,
+    `💰 Total: <b>${eqTxt(x.nowEq)}</b> USDT · 24h peak ${eqTxt(x.peak)} → alert level ${eqTxt(x.level)}`,
     `🚪 Triggered by: <b>#${crossedOn.symbol}</b> ${crossedOn.interval} closed ${(crossedOn.pnlPct ?? 0) >= 0 ? "+" : ""}${(crossedOn.pnlPct ?? 0).toFixed(2)}%`,
     "",
     `🧠 Action: risk check — consecutive losses + DCA usage on /ai — consider pausing auto.`,

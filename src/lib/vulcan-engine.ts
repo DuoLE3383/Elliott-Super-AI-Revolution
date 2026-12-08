@@ -264,7 +264,7 @@ async function vulcanSymbolTick(symbol: string, lastCandleT: Map<string, number>
       "",
       `⚖️ Leverage ×5 · Stake 10% of Balance`,
       "",
-      ...(unifiedBalA != null ? [`💰 Balance <b>${unifiedBalA.toFixed(2)}</b> USDT`] : []),
+      ...(unifiedBalA != null ? [`💰 Total: <b>${unifiedBalA.toFixed(2)}</b> USDT`] : []),
       ].join("\n"),
       "HTML",
       { dedupeKey: `open:A:${created.id}` },
