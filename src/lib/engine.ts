@@ -2808,7 +2808,7 @@ async function evalExit(open: AutoTradeRow, price: number, lastPrice?: number): 
   const runner = (open.p1Pct ?? null) != null && (open.tp2Pct ?? null) != null;
 
   if (runner) {
-    if (liq) return { closed: await closeTradeDirect(open.id, price, "sl", last), kind: "sl" };
+    if (liq) return { closed: await closeTradeDirect(open.id, last, "sl", last), kind: "sl" };
     const move1x = movePct1x(open.side, open.entryPrice, price);
     // 0.3.40 — BO chot cung TP2: runner to loi chay, trail duoi theo toi when het
     // position (spec user: "TP open rong then trail lai duoi theo tiep cho den when
@@ -2816,7 +2816,7 @@ async function evalExit(open: AutoTradeRow, price: number, lastPrice?: number): 
     // 1 logic trail duy most (trail-roi): after TP1 still qua updateTrail, tp1Done tu nhan.
     const trailD = await updateTrail(open, price, c);
     if (trailD.hit) {
-      return { closed: await closeTradeDirect(open.id, trailD.stop ?? mark, TRAIL_KIND, trailD.stop ?? last), kind: TRAIL_KIND };
+      return { closed: await closeTradeDirect(open.id, trailD.stop ?? last, TRAIL_KIND, trailD.stop ?? last), kind: TRAIL_KIND };
     }
     return null;
   }
@@ -2829,10 +2829,10 @@ async function evalExit(open: AutoTradeRow, price: number, lastPrice?: number): 
   if (trail.hit) {
     // 0.3.41 spec user #5: trail hit TRUOC TP1 → close 100% tai stop (not partial).
     // Trail trigger = mark, fill = last (khong fill bang stop)
-    return { closed: await closeTradeDirect(open.id, trail.stop ?? mark, "trail", trail.stop ?? last), kind: "trail" };
+    return { closed: await closeTradeDirect(open.id, trail.stop ?? last, "trail", trail.stop ?? last), kind: "trail" };
   }
   const kind = slTpHit(open.side, price, open.entryPrice, open.slPct, open.tpPct);
-  if (liq) return { closed: await closeTradeDirect(open.id, price, "sl", last), kind: "sl" };
+  if (liq) return { closed: await closeTradeDirect(open.id, last, "sl", last), kind: "sl" };
   if (kind === "tp") {
     // 0.3.3 — TP1 PARTIAL → RUNNER ("chot som" het: nua bank, nua chay exit RR high
     // hon — muon RR large not need day TP xa toi muc not con trade nao cham).
@@ -2859,7 +2859,7 @@ async function evalExit(open: AutoTradeRow, price: number, lastPrice?: number): 
         console.error(`[engine] TP1 partial failed: ${e instanceof Error ? e.message : e} — close all as before`);
       }
     }
-    return { closed: await closeTradeDirect(open.id, price, "tp", last), kind: "tp" };
+    return { closed: await closeTradeDirect(open.id, last, "tp", last), kind: "tp" };
   }
   if (kind === "sl") {
     // last-chance DCA at the stop itself — giu nguyen hanh vi old (uu tien before
@@ -2876,7 +2876,7 @@ async function evalExit(open: AutoTradeRow, price: number, lastPrice?: number): 
     const step = slConfirmStep(slPendingGet(open.id), open.id, Date.now(), true, deep, c.slConfirmTicks);
     slPendingSet(open.id, step.next);
     persistEngine();
-    if (step.close) return { closed: await closeTradeDirect(open.id, price, "sl", last), kind: "sl" };
+    if (step.close) return { closed: await closeTradeDirect(open.id, last, "sl", last), kind: "sl" };
     if (step.next && Date.now() - step.next.since < 1_000) {
       console.log(
         `[engine] SL confirm ${open.symbol} ${open.interval} — exceeded ${adverse1x.toFixed(2)}% (SL ${Math.abs(open.slPct).toFixed(2)}%)${deep ? " DEEP" : " shallow"}, wait next tick to confirm (slConfirmTicks ${c.slConfirmTicks})`,
