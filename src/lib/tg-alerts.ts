@@ -19,6 +19,7 @@ import { readAutoState } from "./autostate";
 import { effectiveChatId, effectiveToken, tgSendMessage } from "./telegram-store";
 import { msgClose, msgDrawdown, msgLossStreak } from "./tg-msgs";
 import { isFlashMethod, readUnifiedSettled } from "./unified-balance";
+import { getBalance } from "./staking";
 
 /** cac loai tin has the is TAT qua TG_MUTE (alert nam outside danh sach this) */
 export type TgMuteCat = "near" | "veto" | "autopsy" | "scan" | "close";
@@ -146,7 +147,7 @@ export async function notifyClosed(closed: AutoTradeRow): Promise<void> {
     // the Binance API call, never from this helper.
     const closeScope = isFlashMethod((closed as any).methodId) ? "flash" : "main";
     const unified = await readUnifiedSettled(closeScope).catch(() => null);
-    const balAfter = unified?.balance ?? st.capital ?? (closed.capitalAfter ?? 0);
+    const balAfter = await getBalance(closeScope).catch(() => unified?.balance ?? st.capital ?? (closed.capitalAfter ?? 0)); // Total Balance = Free + Locked, 1 nguon duy nhat
     // Delta chuan single-ledger (S × pnlPct/100, fallback chuoi co that);
     // NaN → giu 0 nhu hanh vi old — balBefore only phu vu cho nguong dd.
     const dSelf = deltaUsdOf(closed);

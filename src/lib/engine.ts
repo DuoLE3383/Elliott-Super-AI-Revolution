@@ -1844,7 +1844,7 @@ async function settlePendings(): Promise<void> {
       v.lastCycleStatus = `${trade.symbol} ${trade.interval} ${trade.side} @ ${trade.entryPrice} — pending promoted after gate and price-touch confirmation`;
       try {
         const stNow = await readAutoState();
-        await tgSendMessage(msgOpen(trade, Number(stNow.capital ?? 0), undefined, (await getWalletSnapshot("main").then((w) => Math.round((w.settled + w.locked) * 100) / 100).catch(() => null)) ?? undefined), "HTML", { dedupeKey: `open:${pend.id}` });
+        await tgSendMessage(msgOpen(trade, Number(stNow.capital ?? 0), undefined, (await getWalletSnapshot("main").then((w) => Math.round((w.settled) * 100) / 100).catch(() => null)) ?? undefined), "HTML", { dedupeKey: `open:${pend.id}` });
       } catch (e) { console.error(`[engine] Telegram OPEN (pending promote) fail ${pend.symbol}:`, e); }
       console.log(`[engine] PENDING PROMOTE ${pend.symbol} ${pend.interval} ${pend.side} @ ${pend.entryPrice} — gate + touch pass after 5 min`);
     } else {
@@ -2411,7 +2411,7 @@ async function cycleTick(): Promise<void> {
             : "";
       const note = [baseNote, capNote].filter(Boolean).join(" · ") || undefined;
       void logTgOpen(trade.symbol, trade.side, tgSendMessage(
-        msgOpen(trade, capitalNow, note, await getWalletSnapshot("main").then((w) => Math.round((w.settled + w.locked) * 100) / 100).catch(() => undefined), { locked: Math.round((usedMargin + needMargin) * 100) / 100, available: Math.round((capitalNow - usedMargin - needMargin) * 100) / 100 }),
+        msgOpen(trade, capitalNow, note, await getWalletSnapshot("main").then((w) => Math.round((w.settled) * 100) / 100).catch(() => undefined), { locked: Math.round((usedMargin + needMargin) * 100) / 100, available: Math.round((capitalNow - usedMargin - needMargin) * 100) / 100 }),
         "HTML",
       ));
     }
@@ -2581,7 +2581,7 @@ async function tryFlip(open: AutoTradeRow, row: ScanRow, price: number): Promise
           : "";
     const note = [baseNote, capNote].filter(Boolean).join(" · ") || undefined;
     void logTgOpen(trade.symbol, trade.side, tgSendMessage(
-      msgOpen(trade, capitalNow, note, await getWalletSnapshot("main").then((w) => Math.round((w.settled + w.locked) * 100) / 100).catch(() => undefined), { locked: Math.round((capitalNow * stakeUsed / 100) * 100) / 100, available: Math.round((capitalNow - capitalNow * stakeUsed / 100) * 100) / 100 }),
+      msgOpen(trade, capitalNow, note, await getWalletSnapshot("main").then((w) => Math.round((w.settled) * 100) / 100).catch(() => undefined), { locked: Math.round((capitalNow * stakeUsed / 100) * 100) / 100, available: Math.round((capitalNow - capitalNow * stakeUsed / 100) * 100) / 100 }),
       "HTML",
     ));
   }

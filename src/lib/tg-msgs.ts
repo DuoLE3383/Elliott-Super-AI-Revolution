@@ -32,7 +32,7 @@ export const buildTradeHeader = (
 /** Balance line: before → after with signed delta, USDT two decimals. */
 export const balanceLine = (before: number, after: number): string => {
   const d = after - before;
-  return `Balance ${before.toFixed(2)} → <b>${after.toFixed(2)}</b> USDT (${d >= 0 ? "+" : ""}${d.toFixed(2)})`;
+  return `Total Balance ${before.toFixed(2)} → <b>${after.toFixed(2)}</b> USDT (${d >= 0 ? "+" : ""}${d.toFixed(2)})`;
 };
 const levTxt = (x: number): string => `×${x % 1 === 0 ? x : x.toFixed(2)}`;
 const sideTxt = (side: string): string => (side === "LONG" ? "LONG 📈" : side === "SHORT" ? "SHORT 📉" : "NEUTRAL ⚪");
@@ -82,7 +82,7 @@ export const msgOpen = (r: AutoTradeRow, equity: number, atrNote?: string, displ
     `🛑 Stop Loss <b>${fmtPrice(slNow)}</b> (ROI ${(-(r.slPct * r.leverage)).toFixed(2)}% if hit)`,
     `🏁 Take Profit <b>${fmtPrice(tpNow)}</b> (ROI +${(r.tpPct * r.leverage).toFixed(2)}% if hit)`,
     "",
-    `⚖️ Leverage ${levTxt(r.leverage)} · Stake ${r.stakePct ?? 100}% of Balance · Reward : Risk 1 : ${rr.toFixed(2)}`,
+    `⚖️ Leverage ${levTxt(r.leverage)} · Stake ${r.stakePct ?? 100}% of Free · Reward : Risk 1 : ${rr.toFixed(2)}`,
     `📦 Margin <b>${stake.toFixed(2)}</b> USDT · Position size ${notional.toFixed(2)} USDT`,
     "",
   ];
@@ -96,7 +96,7 @@ export const msgOpen = (r: AutoTradeRow, equity: number, atrNote?: string, displ
       : `📊 Model: ${probTxt(r.side, r.prob ?? 0)} · AUC ${(r.auc ?? 0).toFixed(2)} · ACC ${(r.acc ?? 0).toFixed(2)}% · Score ${(r.score ?? 0).toFixed(2)}`,
   );
   lines.push("");
-  lines.push(`💰 Total: <b>${(displayBalance ?? equity).toFixed(2)}</b> USDT`);
+  lines.push(`💰 Total Balance: <b>${(displayBalance ?? equity).toFixed(2)}</b> USDT`);
   return lines.join("\n");
 };
 
@@ -264,7 +264,7 @@ export const msgLossStreak = (
     HR,
     "",
     `📉 Recent losses (newest first): ${shown.join(" · ")}`,
-    `💰 Total: <b>${equity != null ? eqTxt(equity) : "—"}</b> USDT · Streak ROI <b>${net >= 0 ? "+" : ""}${net.toFixed(2)}%</b>`,
+    `💰 Total Balance: <b>${equity != null ? eqTxt(equity) : "—"}</b> USDT · Streak ROI <b>${net >= 0 ? "+" : ""}${net.toFixed(2)}%</b>`,
     "",
     `🧠 Action: regime mismatch? Check /ai — entry gates, flip cooldown, or pause auto.`,
   ].join("\n");
@@ -283,7 +283,7 @@ export const msgDrawdown = (
     `🔴 <b>ALERT · DRAWDOWN — Balance ${x.ddPct.toFixed(2)}% under the 24h peak</b>`,
     HR,
     "",
-    `💰 Total: <b>${eqTxt(x.nowEq)}</b> USDT · 24h peak ${eqTxt(x.peak)} → alert level ${eqTxt(x.level)}`,
+    `💰 Total Balance: <b>${eqTxt(x.nowEq)}</b> USDT · 24h peak ${eqTxt(x.peak)} → alert level ${eqTxt(x.level)}`,
     `🚪 Triggered by: <b>#${crossedOn.symbol}</b> ${crossedOn.interval} closed ${(crossedOn.pnlPct ?? 0) >= 0 ? "+" : ""}${(crossedOn.pnlPct ?? 0).toFixed(2)}%`,
     "",
     `🧠 Action: risk check — consecutive losses + DCA usage on /ai — consider pausing auto.`,

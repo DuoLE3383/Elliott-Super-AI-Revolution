@@ -1,5 +1,5 @@
 // Unified dry-run Balance — one number for every display.
-// Single source: DryRunState "wallet-settled" = settled wallet (closed only).
+// freqtrade dry-run: DryRunState "wallet-settled" = Total = start + realized PnL (chi doi khi CLOSE). Free = Total - Locked, tinh on-the-fly, khong luu.
 // Updated on every close by bumpSettledWallet(delta) — no full-history scan.
 // "wallet" stays as START capital (for ROI denominator), never mutated by closes.
 // Fallback: if "wallet-settled" missing, recompute from sum and create it.
@@ -165,7 +165,7 @@ export async function getLockedMargin(scope: LedgerScope = "main"): Promise<numb
 }
 export async function getWalletSnapshot(scope: LedgerScope = "main"): Promise<{ settled: number; locked: number; available: number }> {
   const s = await readUnifiedSettled(scope).catch(() => null);
-  const settled = s ? s.balance : (scope === "flash" ? FLASH_START : 1000);
+  const settled = s ? s.balance : (scope === "flash" ? FLASH_START : 1000); // settled = Total
   const locked = await getLockedMargin(scope).catch(() => 0);
   return { settled, locked, available: Math.round((settled - locked) * 100) / 100 };
 }
@@ -201,7 +201,7 @@ export async function splitFlashLedger(): Promise<{ ok: boolean; alreadySplit: b
   }).catch(() => null);
   // trừ cả stake đang mở (mở đã trừ khỏi settled) → free đúng sau split bất kể
   // thời điểm gọi (lý tưởng: split ngay sau deploy, trước lệnh flash* đầu tiên).
-  const flashSettled = r2(FLASH_START + agg.delta - flashOpen);
+  const flashSettled = r2(FLASH_START + agg.delta); // freqtrade: settled = Total = start + realized, KHONG tru open
   await db.dryRunState.upsert({
     where: { id: SCOPES.flash.settled },
     create: { id: SCOPES.flash.settled, capital: flashSettled, resetAt: new Date(), note: "flash-split" },

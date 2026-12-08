@@ -17,16 +17,18 @@
 // lan up caller thay because fallback 1000 im lang; duong hien thi still fallback.
 import { bumpSettledWallet, readUnifiedSettled, sumOpenStakeAmt, type LedgerScope } from "./unified-balance";
 
-// Free = wallet-settled hien tai (da tru stake cac lenh mo) — fallback 1000 only
-// dung cho hien thi, KHONG dung in settle path (settleOpen/settleClose dung getFreeStrict).
+// freqtrade: Free = Available = Total - Locked. Total = wallet-settled (chi doi khi CLOSE).
 export async function getFree(scope: LedgerScope = "main"): Promise<number> {
   const u = await readUnifiedSettled(scope).catch(() => null);
-  return u?.balance ?? 1000;
+  const total = u?.balance ?? (scope === "flash" ? 100000 : 1000);
+  const locked = await sumOpenStakeAmt(scope).catch(() => 0);
+  return Math.round((total - locked) * 100) / 100;
 }
 // STRICT read cho cac path dung tien — M5: error DB must no exit, not stake above von bia.
 async function getFreeStrict(scope: LedgerScope = "main"): Promise<number> {
-  const u = await readUnifiedSettled(scope); // not catch — error lan up
-  return u.balance;
+  const u = await readUnifiedSettled(scope); // Total
+  const locked = await sumOpenStakeAmt(scope);
+  return Math.round((u.balance - locked) * 100) / 100; // Available
 }
 // Locked = sum stakeAmt lenh open tren cac book cua scope — MOT dinh nghia duy nhat (H9),
 // chuyen huong sang unified-balance.sumOpenStakeAmt (same nguon voi getLockedMargin).
@@ -45,7 +47,7 @@ export async function settleOpen(stakePct: number, scope: LedgerScope = "main"):
   // pct <= 100 => S <= Free tuyet doi, Free khong the bi day enter am.
   const Free0 = await getFreeStrict(scope);
   const S = Math.round(Free0 * (stakePct / 100) * 100) / 100;
-  if (S > 0) await bumpSettledWallet(-S, scope); // Free -= S, B khong doi — error DB lan up (H4/M5), caller hoan trade
+  // freqtrade: OPEN không đổi Total, Locked tự tăng qua DB open -> Available tự giảm, không bump settled
   const Free = await getFree(scope);
   const Locked = await getLocked(scope);
   return { B: Math.round((Free + Locked) * 100) / 100, S, Free, Locked };
@@ -53,7 +55,8 @@ export async function settleOpen(stakePct: number, scope: LedgerScope = "main"):
 
 export async function settleClose(S: number, pnlPct: number, scope: LedgerScope = "main"): Promise<{ B: number; exited: number; Free: number; Locked: number }> {
   const exited = Math.round((S + S * (pnlPct / 100)) * 100) / 100;
-  await bumpSettledWallet(exited, scope); // Free += exited, Locked giam theo DB (lenh da dong) — error lan up (H4)
+  const profit = Math.round((S * (pnlPct / 100)) * 100) / 100;
+  await bumpSettledWallet(profit, scope); // freqtrade: CLOSE chỉ cộng lãi vào Total, S không trừ/cộng
   const Free = await getFree(scope);
   const Locked = await getLocked(scope);
   const B = Math.round((Free + Locked) * 100) / 100;
