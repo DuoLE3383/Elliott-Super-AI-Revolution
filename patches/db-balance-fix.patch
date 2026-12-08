@@ -1,0 +1,36 @@
+--- a/src/lib/db-balance.ts
++++ b/src/lib/db-balance.ts
+@@ -1,18 +1,21 @@
+ import { db } from "./db";
+-import { readUnifiedSettled } from "./unified-balance";
++import { getWalletSnapshot } from "./unified-balance";
+ 
+ // SINGLE SOURCE = custom.db
+-// Total = wallet-settled, Start = wallet, không đọc engine.json / AutoState
++// wallet-settled stores Free (margin is subtracted at open via settleOpen),
++// so Total B = Free + Locked margin. Same semantics as the TG OPEN fix.
+ export async function getAllFromDB(venue: "main" | "flash" = "main") {
+-  const settled = await readUnifiedSettled(venue);
+-  const wallet = await db.dryRunState.findUnique({ where: { id: "wallet" } }).catch(() => null);
+-  const total = settled.balance; // 2243.00
+-  const locked = settled.locked; // 582.06
+-  const free = total - locked; // 1660.94
+-  const unrealized = (settled as any).unrealized ?? 0; // -48.30
+-  const equity = total + unrealized; // 2194.70
+-  const start = wallet?.capital ?? 1000; // 1000, đọc từ DB
+-  const totalPnl = total - start; // +1243.00
+-  const totalPnlPct = (totalPnl / start) * 100; // +124.30%
++  const snap = await getWalletSnapshot(venue);
++  const wallet = await db.dryRunState
++    .findUnique({ where: { id: venue === "flash" ? "flash" : "wallet" } })
++    .catch(() => null);
++  const total = Math.round((snap.settled + snap.locked) * 100) / 100;
++  const locked = Math.round(snap.locked * 100) / 100;
++  const free = Math.round(snap.settled * 100) / 100;
++  const unrealized = 0;
++  const equity = total + unrealized;
++  const start = wallet?.capital ?? 1000;
++  const totalPnl = Math.round((total - start) * 100) / 100;
++  const totalPnlPct = Math.round((totalPnl / start) * 10000) / 100;
+   return { total, free, locked, equity, unrealized, totalPnl, totalPnlPct, start };
+ }
