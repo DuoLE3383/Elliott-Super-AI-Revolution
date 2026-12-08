@@ -492,7 +492,7 @@ async function markPriceOf(symbol: string): Promise<number> {
 }
 
 // EXIT PRICE — lastPrice (Binance Futures market fill).
-// Entry = markPriceOf. Exit = lastPrice from ticker (last traded price).
+// FIX entry-exit lastPrice 08/12: Entry = lastPriceOf. Exit = lastPriceOf.
 // Trigger (TP/SL/liq) is checked on mark, fill is at lastPrice at close moment.
 // Fallback to last closed candle close only if ticker fails.
 // triggerLast: last price da chup tai tick lam dieu kien thoa (WS/ticker cache) —
@@ -2025,17 +2025,17 @@ async function cycleTick(): Promise<void> {
         if (!memWhy) memWhy = `${cand.symbol} ${cand.interval}: ${why}`;
         continue;
       }
-      const px = await markPriceOf(cand.symbol);
+      let px = await markPriceOf(cand.symbol);
+      // FIX entry lastPrice: px mark -> last ngay tu dau de chase guard + decision deu dung last
+      const lastPxGuard = await lastPriceOf(cand.symbol).catch(() => 0);
+      if (lastPxGuard > 0) px = lastPxGuard;
       if (px <= 0) continue;
       if (!passesChaseGuard(mainTrades, cand.symbol, cand.interval, cand.bias, px)) {
         guardBlocked++;
         continue;
       }
-      // FIX entry lastPrice 08/12: px mark klines -> lastPrice that truoc khi quyet dinh enter/wait
-      const lastPx = await lastPriceOf(cand.symbol).catch(() => 0);
-      const pxForEntry = lastPx > 0 ? lastPx : px;
-      if (lastPx > 0 && Math.abs(px - lastPx) / lastPx > 0.005) console.log(`[engine] entry decision lastPrice ${cand.symbol} mark ${px} -> last ${lastPx}`);
-      const priceDecision = entryPriceDecision(pxForEntry, cand.scanPrice);
+      // px da la lastPrice tu chase guard, decision dung px luon
+      const priceDecision = entryPriceDecision(px, cand.scanPrice);
       if (priceDecision.kind === "wait") {
         waitingForScanPrice ??= {
           candidate: cand,
@@ -2453,7 +2453,7 @@ async function requestCycleTick(force = false): Promise<void> {
 //      Telegram. Tra true = old order already xu ly xong (ke ca when not open new order).
 
 async function tryFlip(open: AutoTradeRow, row: ScanRow, price: number): Promise<boolean> {
-  const flipClose = await markPriceOf(row.symbol);
+  const flipClose = await lastPriceOf(row.symbol).catch(() => 0) || await markPriceOf(row.symbol); // FIX entry-exit lastPrice: flip close bang last
   if (flipClose > 0) price = flipClose;
   const { p, v } = eng();
   const c = p.cfg;
@@ -2928,7 +2928,7 @@ async function watcherTick(): Promise<void> {
     if (opens.length === 0) return;
     // multi-position: watcher quet TUNG lenh, khong chi lenh dau
     for (const open of opens) {
-    const tickerPrice = await markPriceOf(open.symbol);
+    const tickerPrice = await lastPriceOf(open.symbol).catch(() => 0) || await markPriceOf(open.symbol); // FIX entry-exit lastPrice: tickerPrice phai la last, khong phai mark
     // bat wick: lay low/high nen hien tai tu luong live chung (WS), fallback REST 2 nen
     // SHORT: low cham TP + cap nhat peak, high cham SL/trail. LONG nguoc lai.
     let wickLow = 0, wickHigh = 0;
