@@ -634,11 +634,11 @@ export async function closeTradeDirect(
   if (closingInFlight.has(id)) return null; // luong different in progress close trade this
   closingInFlight.add(id);
   try {
-  // EXIT = lastPrice. Entry stays mark. triggerPrice = mark luc trigger, effExit = last luc fill.
+  // FIX entry-exit lastPrice 08/12: ENTRY + EXIT deu = lastPrice. triggerPrice = mark luc trigger, effExit = last luc fill.
   const triggerPrice = exitPrice;
   const exitLast = await exitPriceOf(row.symbol, row.interval, triggerLast).catch(() => 0); // name kept, value is now lastPrice
-  // Trail fills at stopPrice, not last: last can already be past stop after a fast bounce (QNT 01/12: stop 139.14 -> filled 139.36, lost 1.6% ROI)
-  const effExit = exitKind === "trail" ? exitPrice : (exitLast > 0 ? exitLast : exitPrice);
+  // FIX entry-exit lastPrice: trail cung fill bang lastPrice that, khong fill bang stop/mark gia
+  const effExit = exitLast > 0 ? exitLast : exitPrice; // FIX entry-exit lastPrice 08/12: tat ca exit fill bang lastPrice that, khong fill bang stop/mark gia
   if (exitLast > 0 && Math.abs(exitLast - exitPrice) > 1e-9) console.log(`[engine] exit fill: mark ${exitPrice} -> lastPrice ${exitLast} (${row.symbol} ${row.interval} ${exitKind})`);
   exitPrice = effExit;
   const movePct =
@@ -2031,7 +2031,11 @@ async function cycleTick(): Promise<void> {
         guardBlocked++;
         continue;
       }
-      const priceDecision = entryPriceDecision(px, cand.scanPrice);
+      // FIX entry lastPrice 08/12: px mark klines -> lastPrice that truoc khi quyet dinh enter/wait
+      const lastPx = await lastPriceOf(cand.symbol).catch(() => 0);
+      const pxForEntry = lastPx > 0 ? lastPx : px;
+      if (lastPx > 0 && Math.abs(px - lastPx) / lastPx > 0.005) console.log(`[engine] entry decision lastPrice ${cand.symbol} mark ${px} -> last ${lastPx}`);
+      const priceDecision = entryPriceDecision(pxForEntry, cand.scanPrice);
       if (priceDecision.kind === "wait") {
         waitingForScanPrice ??= {
           candidate: cand,
@@ -2361,9 +2365,15 @@ async function cycleTick(): Promise<void> {
         }
         throw new Error(`dedupe: ${best.symbol} already has an open position`);
       }
+      // FIX entry lastPrice 08/12: entry bang lastPrice that, khong bang mark klines fallback (TRX 0.26111 gia vs last 0.26805)
+      const lastEntry = await lastPriceOf(best.symbol).catch(() => 0);
+      if (lastEntry > 0) {
+        if (Math.abs(price - lastEntry) / lastEntry > 0.005) console.log(`[engine] entry lastPrice ${best.symbol} mark ${price} -> last ${lastEntry} (use last for entry)`);
+        price = lastEntry;
+      }
       created = await db.autoTrade.create({
       data: {
-        status: "open", // MARK IMMEDIATE: entry = mark luc enter, SL/TP suy exit tu entry this
+        status: "open", // FIX entry-exit lastPrice: entry = lastPrice luc enter, SL/TP suy tu entry this
         symbol: best.symbol,
         interval: best.interval,
         side: best.bias === "SHORT" ? "SHORT" : "LONG",
@@ -2537,9 +2547,15 @@ async function tryFlip(open: AutoTradeRow, row: ScanRow, price: number): Promise
   try {
     // dedupe-open: chi 1 lenh open moi symbol
     if ((await db.autoTrade.count({ where: { status: "open", symbol: row.symbol, OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] } })) > 0) { throw new Error(`dedupe: ${row.symbol} dang co lenh open`); }
+    // FIX entry lastPrice 08/12 flip: entry bang lastPrice that
+    const lastFlip = await lastPriceOf(row.symbol).catch(() => 0);
+    if (lastFlip > 0) {
+      if (Math.abs(price - lastFlip) / lastFlip > 0.005) console.log(`[engine] entry lastPrice flip ${row.symbol} mark ${price} -> last ${lastFlip}`);
+      price = lastFlip;
+    }
     createdFlip = await db.autoTrade.create({
     data: {
-      status: "open", // MARK IMMEDIATE (flip): entry = mark at flip
+      status: "open", // FIX entry-exit lastPrice (flip): entry = lastPrice at flip
       symbol: row.symbol,
       interval: row.interval,
       side: to,
@@ -2608,6 +2624,12 @@ async function tryFlip(open: AutoTradeRow, row: ScanRow, price: number): Promise
 // liquidation is never rescued.
 
 async function dcaRescue(open: AutoTradeRow, price: number, trigger: "near" | "cross" | "tf", preconfirmed?: ScanRow): Promise<boolean> {
+  // FIX entry lastPrice 08/12 DCA: tranche DCA bang lastPrice that, khong bang mark
+  const lastDca = await lastPriceOf(open.symbol).catch(() => 0);
+  if (lastDca > 0) {
+    if (Math.abs(price - lastDca) / lastDca > 0.005) console.log(`[engine] DCA lastPrice ${open.symbol} mark ${price} -> last ${lastDca}`);
+    price = lastDca;
+  }
   const { p, v } = eng();
   const c = p.cfg;
   if (c.dcaMax <= 0) return false;
@@ -2768,11 +2790,16 @@ export interface ExitEval {
 
 async function evalExit(open: AutoTradeRow, price: number, lastPrice?: number): Promise<ExitEval | null> {
   // price = mark (trigger). last = lastPrice chup ngay tai tick trigger (1 lan, khong fetch lai in close).
-  const mark = price;
-  const last = lastPrice && lastPrice > 0 ? lastPrice : (await lastPriceOf(open.symbol).catch(() => 0)) || mark;
+  const markOrig = price;
+  const last = lastPrice && lastPrice > 0 ? lastPrice : (await lastPriceOf(open.symbol).catch(() => 0)) || markOrig;
   // BAD TICK SKIP — XMR 25/11: mark 116.1 vs entry 506.91 (-77%) is tick error, not SL/TP/DCA/liq
   // last = lastPrice chup tai tick trigger, tin cay hon mark don le. Lech >20% in 1 tick = tick error.
-  if (last > 0 && Math.abs(mark - last) / last > 0.20) { console.log(`[engine] BAD TICK SKIP ${open.symbol} ${open.interval} mark ${mark} vs last ${last} (entry ${open.entryPrice}) — skip this tick`); return null; }
+  if (last > 0 && Math.abs(markOrig - last) / last > 0.20) { console.log(`[engine] BAD TICK SKIP ${open.symbol} ${open.interval} mark ${markOrig} vs last ${last} (entry ${open.entryPrice}) — skip this tick`); return null; }
+  // FIX TRX 08/12 cmxeb9nsv: close lastPrice - mark tu klines fallback (Bybit rows=0 -> Bitget) lech 2.66% so voi lastPrice that, trigger TP gia 0.26111 trong khi last 0.26805.
+  // Dung lastPrice lam gia quyet dinh cho toan bo evalExit (TP/SL/liq/trail). Mark chi de log.
+  const mark = last > 0 ? last : markOrig;
+  price = mark;
+  if (last > 0 && Math.abs(markOrig - last) / last > 0.005) console.log(`[engine] close lastPrice ${open.symbol} ${open.interval} mark ${markOrig} -> last ${last} (use last for TP/SL/trail decision)`);
   const { p } = eng();
   const c = p.cfg;
   const liq = liquidationHit(open.side, price, open.entryPrice, open.leverage);
