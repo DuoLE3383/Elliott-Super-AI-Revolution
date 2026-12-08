@@ -1,5 +1,4 @@
 "use client";
-import { VenueWhitelistControl } from "@/components/auto/venue-whitelist-control";
 
 // ─── AutoTopbar (v0.3.12) — header above of /auto redesign ────────────────────
 // Theo mockup: pill "Binance API ✓ Connected" (click open/close the cau hinh
@@ -155,7 +154,6 @@ export function AutoTopbar({ liveOn, dryOn, breadth, notifCount = 0, onStartAll,
 
         <span className="hidden h-7 w-px bg-[#1e2d4d] sm:block" aria-hidden />
 
-        <VenueWhitelistControl />
         {/* Mode: LIVE / DRY-RUN — nut that: liveStart/liveStop qua /api/engine */}
         <div className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-black/60 px-2 py-1.5">
           <span className="hidden text-[10px] font-semibold uppercase tracking-wide text-zinc-500 sm:block">Mode</span>

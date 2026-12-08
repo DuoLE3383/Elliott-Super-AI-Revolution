@@ -26,7 +26,7 @@ const UNIT_START_EQUITY = 10_000;
 /** 12 real Elliot desk units — 4 agent presets (agent-presets.ts) +
  * 4 strategy books (A VULCAN / B ELLIOTT / C WYCKOFF / D LIQUID) +
  * 4 core modules. Tags mirror the real preset gates. */
-export const DESK_UNITS: { name: string; tag: string }[] = [
+const DESK_UNITS: { name: string; tag: string }[] = [
   { name: "ATHENA", tag: "safe 70/0.80/78" },
   { name: "HERCULES", tag: "balanced 60/0.74" },
   { name: "ZEUS", tag: "aggressive 55/0.72" },
