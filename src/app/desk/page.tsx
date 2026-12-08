@@ -149,13 +149,12 @@ export default function DeskPage() {
 
           <div className="flex items-center gap-1.5 text-[9px] tracking-widest">
             <span
-              className={`rounded-sm border px-1.5 py-0.5 ${
-                snap.regime === "TREND_UP"
+              className={`rounded-sm border px-1.5 py-0.5 ${snap.regime === "TREND_UP"
                   ? "border-emerald-400/30 bg-emerald-400/10 text-emerald-400"
                   : snap.regime === "TREND_DOWN"
                     ? "border-red-400/30 bg-red-400/10 text-red-400"
                     : "border-amber-400/30 bg-amber-400/10 text-amber-400"
-              }`}
+                }`}
             >
               BTC {snap.regime.replace("_", " ")}
             </span>
@@ -175,6 +174,8 @@ export default function DeskPage() {
           </div>
 
           <div className="ml-auto flex items-center gap-2.5 text-[9px] tracking-widest">
+            <ExchangeConnect />
+
             <span className="hidden rounded-sm border border-sky-400/30 bg-sky-400/10 px-1.5 py-0.5 text-sky-300 sm:inline">
               FOCUS {focus} · {snap.flow.focusDir}
             </span>
@@ -183,7 +184,6 @@ export default function DeskPage() {
             </span>
             {/* DESK-ENGINE-SW — start/stop all engine books, same action as /auto */}
             <EngineSwitch />
-            <ExchangeConnect />
             <FlashBox />
             <AutodevBox />
           </div>
@@ -263,7 +263,7 @@ export default function DeskPage() {
             valueClass="text-amber-300"
           />
           <span className="ml-auto hidden text-[8.5px] tracking-[0.14em] text-amber-500/70 lg:inline">
-            10-Year Experience AI 🧬 Trainer by 👁‍🗨 DuoLE 
+            10-Year Experience AI 🧬 Trainer by 👁‍🗨 DuoLE
           </span>
         </div>
       </footer>

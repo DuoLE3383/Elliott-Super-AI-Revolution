@@ -6,7 +6,7 @@
   return (
     <div className="relative overflow-hidden border-t border-white/10 bg-black/70 py-1">
       <div className="marquee-track whitespace-nowrap text-xs text-zinc-300"><span>{text}</span><span>{text}</span></div>
-      <style>{".marquee-track{display:inline-block;animation:marqueeMove 30s linear infinite}@keyframes marqueeMove{from{transform:translateX(0)}to{transform:translateX(-50%)}}"}</style>
+      <style>{".marquee-track{display:inline-block;animation:marqueeMove 120s linear infinite}@keyframes marqueeMove{from{transform:translateX(0)}to{transform:translateX(-50%)}}"}</style>
     </div>
   );
 }
