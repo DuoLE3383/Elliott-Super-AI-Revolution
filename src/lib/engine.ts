@@ -27,6 +27,7 @@ import { trailRoiDecide } from "./trail-roi";
 // Never throws from ticks — a failed pass logs and waits for the next one.
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
+import { getScanSymbolsSync } from "./venue-whitelist"; // WHITELIST
 import path from "path";
 import { db } from "./db";
 import { dataFile } from "./data-dir";
@@ -1229,7 +1230,7 @@ async function universeCore(
   report({ progress: { done: 0, total: UNIVERSE.length, current: "" } });
   const out: UniverseRow[] = [];
   let i = 0;
-  for (const sym of UNIVERSE) {
+  for (const sym of getScanSymbolsSync(UNIVERSE)) {
     try {
       const k = await fetchKlinesDirect(sym, UNIVERSE_INTERVAL, UNIVERSE_LOOKBACK_CANDLES);
       if (k.length >= UNIVERSE_MIN_CANDLES) out.push(scorePair(sym, k));
