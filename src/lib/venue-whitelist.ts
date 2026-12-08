@@ -31,7 +31,14 @@ export function readStore(): Store {
 }
 
 function writeStore(s: Store): void {
-  fs.writeFileSync(FILE(), JSON.stringify(s, null, 2) + "\n", "utf8");
+  // ATOMIC WRITE — ghi file tạm cùng thư mục rồi rename: crash giữa chừng
+  // (pm2 restart, mất điện) không còn để lại venue-whitelist.json cụt/nửa
+  // file → lần đọc sau catch về default (mất whitelist đã lưu). Rename trên
+  // cùng filesystem là nguyên tử POSIX.
+  const file = FILE();
+  const tmp = `${file}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(s, null, 2) + "\n", "utf8");
+  fs.renameSync(tmp, file);
 }
 
 export function parseVenue(x: unknown): WlVenue {

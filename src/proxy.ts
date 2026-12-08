@@ -48,9 +48,20 @@ export async function proxy(req: NextRequest) {
     // WATCHDOG-LOOPBACK — the local watchdog probes /api/engine and
     // /api/llm/test without a session cookie. Exempt those two ONLY for
     // loopback hosts so the public tunnel stays fully gated (401 there).
+    // FIX 09/12: loopback chỉ xét Host header là THIẾU — qua Caddy :81
+    // (header_up Host {host} passthrough) kẻ ngoài chỉ cần gửi
+    // "Host: localhost" là lách auth được. Thêm điều kiện KHÔNG có
+    // X-Forwarded-For / X-Real-IP / Forwarded: Caddy LUÔN gắn các header
+    // này cho request ngoài (Caddyfile header_up), còn fetch() nội bộ từ
+    // engine/watchdog không bao giờ gắn → exemption chỉ còn đúng luồng local.
     const host = req.headers.get("host") || "";
     const loopback = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(host);
-    if (loopback && (pathname === "/api/engine" || pathname === "/api/llm/test")) {
+    const forwarded =
+      req.headers.get("x-forwarded-for") ||
+      req.headers.get("x-real-ip") ||
+      req.headers.get("forwarded") ||
+      "";
+    if (loopback && !forwarded && (pathname === "/api/engine" || pathname === "/api/llm/test")) {
       return NextResponse.next();
     }
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
