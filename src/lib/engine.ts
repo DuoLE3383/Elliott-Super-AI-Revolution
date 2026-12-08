@@ -31,6 +31,7 @@ import path from "path";
 import { db } from "./db";
 import { dataFile } from "./data-dir";
 import { dqfTick, dqfEffectiveSync } from "./dqf";
+import { syncVenueUniverse, venueListed } from "./venue-universe";
 import {
   AUTO_DEFAULTS,
   bestTradeableAvoid,
@@ -743,6 +744,14 @@ function mirrorLiveClose(symbol: string, side: "LONG" | "SHORT", tradeId: string
   });
 }
 
+/** VENUE-UNIVERSE — gate for the live venue: Binance universe is native;
+ * on bybit/okx/mexc only pairs the venue actually lists may tick/open. */
+function liveVenueAllows(symbol: string): boolean {
+  const venue = eng().p.live.venue;
+  if (!venue || venue === "binance") return true;
+  return venueListed(venue, symbol);
+}
+
 /** On LIVE — VENUE-ROUTE: binance yêu cầu key Binance hợp lệ (đã test OK);
  *  bybit/okx/mexc yêu cầu key của venue đó (Exchange Connect) đã test OK. */
 export async function engineLiveStart(venueRaw?: unknown): Promise<{ ok: boolean; note: string }> {
@@ -765,6 +774,7 @@ export async function engineLiveStart(venueRaw?: unknown): Promise<{ ok: boolean
   if (!t.ok) return { ok: false, note: `${venue} API key is not ready: ${t.note}` };
   p.live = { on: true, confirmedAt: Date.now(), venue };
   persistEngine();
+  void syncVenueUniverse(venue).catch(() => undefined);
   console.warn(`[engine] LIVE MODE ENABLED (${venue}) — Book B paper orders will be mirrored as real ${venue} market orders`);
   return { ok: true, note: `LIVE enabled on ${venue} — ${t.note}` };
 }
@@ -1972,6 +1982,7 @@ async function cycleTick(): Promise<void> {
     let price = 0;
     let guardBlocked = 0;
     let memBlocked = 0;
+    let venueBlocked = 0;
     let memWhy = "";
     let waitingForScanPrice: { candidate: ScanRow; targetPrice: number; driftPct: number } | null = null;
     // ── WYCKOFF PRE-FILTER — quet before, not block after ──
@@ -2002,6 +2013,7 @@ async function cycleTick(): Promise<void> {
     }
     const openKeys = new Set((st.opens ?? (st.open ? [st.open] : [])).filter((o) => !isFlashMethod(o.methodId)).map((o) => `${o.symbol}|${o.interval}`));
     for (const cand of cands) {
+      if (!liveVenueAllows(cand.symbol)) { venueBlocked++; continue; }
       if (openKeys.has(`${cand.symbol}|${cand.interval}`)) continue; // multi: combo nay da co lenh
       if (slCooldownLeft(mainTrades, cand.symbol, cand.interval, c.cooldownMin) !== 0) continue;
       const mem = comboMemoryOf(mainTrades, cand.symbol, cand.interval, memCfg.lookback);
@@ -2044,6 +2056,7 @@ async function cycleTick(): Promise<void> {
         blocked.band > 0 ? `noise ${blocked.band}` : "",
         blocked.shortMin > 0 ? `short ${blocked.shortMin}` : "",
         blocked.ev > 0 ? `EV ${blocked.ev}` : "",
+        venueBlocked > 0 ? `venue ${venueBlocked}` : "",
       ]
         .filter(Boolean)
         .join(" · ");
@@ -3035,7 +3048,7 @@ export function engineSnapshot(): {
   telegram: boolean;
   /** 0.2.97 — co chien luoc A/C/D + trang thai LIVE mirror */
   books: { a: boolean; c: boolean; d: boolean };
-  live: { on: boolean; confirmedAt: number | null; keys: boolean };
+  live: { on: boolean; confirmedAt: number | null; keys: boolean; venue: string | null };
   /** 0.2.97 — trang thai book C Wyckoff (breadth %, dong trang thai tick cuoi) */
   wyckoff: { breadth: number | null; status: string; tickAt: number };
   /** tong tin hieu tich luy per combo `SYM|TF` (bang SignalTotal — 0.2.32) */
@@ -3076,7 +3089,7 @@ export function engineSnapshot(): {
     workers: { pool: xgbPoolSize(), bundled: xgbPoolAvailable() },
     telegram: tgReady(),
     books: getBooksFlags(),
-    live: { on: p.live.on, confirmedAt: p.live.confirmedAt, keys: !!effectiveKeys() },
+    live: { on: p.live.on, confirmedAt: p.live.confirmedAt, keys: !!effectiveKeys(), venue: p.live.venue },
     wyckoff: wyckoffEngineStatus(),
     signalTotals: { ...signalTotals },
   };

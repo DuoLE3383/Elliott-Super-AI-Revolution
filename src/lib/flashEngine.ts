@@ -23,6 +23,7 @@ import os from "node:os";
 import path from "node:path";
 import { db } from "./db";
 import { closeTradeDirect } from "./engine";
+import { venueListed } from "./venue-universe";
 import { clampLev, clampStake, pval, RR_TP_RATIO } from "./params";
 import { getWallet } from "./staking";
 import { loadScanState } from "./scan-state";
@@ -180,6 +181,11 @@ function savePending(list: PendingEntry[]): void {
 async function openFlash(cand: ScanRow, price: number, cool: Map<string, number>) {
   const lastLoss = cool.get(cand.symbol + "|" + cand.interval);
   if (lastLoss && Date.now() - lastLoss < COOLDOWN_MIN * 60_000) return null;
+  const lv = engineSnapshot().live?.venue ?? null;
+  if (lv && lv !== "binance" && !venueListed(lv, cand.symbol)) {
+    console.log(`[universe] flash skip ${cand.symbol} ${cand.interval} — not listed on ${lv}`);
+    return null;
+  }
   let slPct = Math.max(0.3, Number(cand.slPct) || 1);
   let tpPct = Math.max(slPct * 1.2, Number(cand.tpPct) || slPct * 2);
   let lev = clampLev(10);
