@@ -94,7 +94,7 @@ import { persistVenueTest, venueKeys } from "./exchanges/keys"; // VENUE-ROUTE
 import { testExchangeKeys } from "./exchange-keys"; // VENUE-ROUTE
 import { XgbPoolNode, xgbPoolAvailable, xgbPoolSize } from "./xgb-pool-node";
 import { labCfgOf, maybeAutoLab } from "./strategy-lab";
-import { evolveInfo, evolveRound, evolveWatch, type EvolveBridge } from "./evolve";
+import { evolveInfo, evolveRound, evolveSetEvent, evolveWatch, type EvolveBridge } from "./evolve";
 import {
   UNIVERSE,
   UNIVERSE_INTERVAL,
@@ -3185,6 +3185,14 @@ export async function runEvolveWatchNow(): Promise<{ decision: string; combo: st
 /** Thong tin tien hoa cho /api/evolve — kem tien do theo doi. */
 export async function getEvolveInfo() {
   return evolveInfo(evolveBridge);
+}
+
+/** SET thủ công (nút SET trên /ai Station 7): áp lại cfg snapshot của 1 event
+ *  lịch sử evolve qua đúng đường promote (applyLab + log row mới + Telegram). */
+export async function setEvolveEvent(input: { at?: string; combo?: string; decision?: string }): Promise<{ ok: boolean; combo: string; note: string }> {
+  const out = await evolveSetEvent(input ?? {}, evolveBridge);
+  console.log(`[evolve] set → ${out.ok ? "ok" : "fail"}: ${out.note}`);
+  return out;
 }
 
 /** Idempotent — global flag survives dev-mode module reloads. */

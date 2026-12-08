@@ -597,3 +597,78 @@ export async function evolveInfo(bridge: Pick<EvolveBridge, "closedSince">): Pro
     })),
   };
 }
+
+// ─── SET thủ công — áp lại cfg snapshot của 1 event trong lịch sử ─────────────
+// Nút "SET" trên /ai (Station 7) gọi API action "set" → hàm này. Tìm đúng row
+// trong EvolveLog (combo + createdAt + decision), lấy cfgAfter (nếu rỗng thì
+// cfgBefore — các event keep/confirm không đổi cfg nên snapshot nằm ở cfgBefore),
+// kẹp vào vùng an toàn như clampProposal rồi apply qua bridge.applyLab — đúng
+// đường promote. Sau đó ghi 1 row "promote" mới (name "SET ← …") để activePromotion
+// nhận combo này làm active hiện tại và evolveWatch theo dõi như một promote mới.
+
+/** Kẹp 1 LabConfig parse từ JSON history vào vùng an toàn (khop clampProposal).
+ *  Trả null khi thiếu trường bắt buộc (slPct/tpPct không phải số). */
+export function sanitizeLabCfg(raw: unknown): LabConfig | null {
+  if (!raw || typeof raw !== "object") return null;
+  const p = raw as Record<string, unknown>;
+  const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : NaN);
+  const sl = num(p.slPct);
+  const tp = num(p.tpPct);
+  if (!Number.isFinite(sl) || !Number.isFinite(tp)) return null;
+  const ak = num(p.atrKey);
+  const ap = num(p.atrPeriod);
+  const sp = num(p.smaPeriod);
+  return {
+    slPct: r1(clamp(sl, 0.3, 20)),
+    tpPct: r1(clamp(tp, 0.4, 28)),
+    atrKey: clamp(Number.isFinite(ak) ? Math.round(ak * 10) / 10 : 1, 0.5, 4),
+    atrPeriod: Math.round(clamp(Number.isFinite(ap) ? ap : 14, 5, 30)),
+    smaFilter: p.smaFilter === true,
+    smaPeriod: Math.round(clamp(Number.isFinite(sp) ? sp : 20, 20, 250)),
+    leverage: 1,
+  };
+}
+
+export interface EvolveSetInput {
+  at?: string;
+  combo?: string;
+  decision?: string;
+}
+
+export async function evolveSetEvent(
+  input: EvolveSetInput,
+  bridge: Pick<EvolveBridge, "applyLab" | "settings" | "tg" | "log">,
+): Promise<{ ok: boolean; combo: string; note: string }> {
+  const combo = String(input.combo ?? "").trim();
+  const atMs = Date.parse(String(input.at ?? ""));
+  if (!combo || !Number.isFinite(atMs)) return { ok: false, combo, note: "missing/invalid at or combo" };
+  const rows = await db.evolveLog.findMany({ where: { combo }, orderBy: { createdAt: "desc" }, take: 50 });
+  const row = rows.find(
+    (r) => r.createdAt.getTime() === atMs && (!input.decision || r.decision === String(input.decision)),
+  );
+  if (!row) return { ok: false, combo, note: "event not found in EvolveLog" };
+  let raw: unknown = null;
+  for (const s of [row.cfgAfter, row.cfgBefore]) {
+    if (s) {
+      try {
+        const j = JSON.parse(s) as unknown;
+        if (j && typeof j === "object") {
+          raw = j;
+          break;
+        }
+      } catch {
+        /* thử cfgBefore */
+      }
+    }
+  }
+  const cfg = sanitizeLabCfg(raw);
+  if (!cfg) return { ok: false, combo, note: "event has no usable cfg snapshot" };
+  const before = labOf(bridge.settings());
+  bridge.applyLab(cfg);
+  const name = `SET ← ${row.decision}${row.name ? " " + row.name : ""}`.slice(0, 80);
+  const detail = `manual SET from ${row.decision} @ ${row.createdAt.toISOString()} — ${cfgShort(cfg)}`;
+  await logRow(combo, "promote", name, detail, before, cfg, null);
+  bridge.log(`SET ${combo} ← ${row.decision} @ ${row.createdAt.toISOString()} — ${cfgShort(cfg)}`);
+  bridge.tg(`🧬 <b>SET</b> ${combo} — apply config from event <b>${row.decision}</b>\n${cfgShort(cfg)}`);
+  return { ok: true, combo, note: cfgShort(cfg) };
+}

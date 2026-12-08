@@ -12,7 +12,7 @@
 // src/lib/evolve.ts.
 
 import { NextRequest, NextResponse } from "next/server";
-import { getEvolveInfo, runEvolveRoundNow, runEvolveWatchNow } from "@/lib/engine";
+import { getEvolveInfo, runEvolveRoundNow, runEvolveWatchNow, setEvolveEvent } from "@/lib/engine";
 import { tgSendMessage } from "@/lib/telegram-store";
 
 export const dynamic = "force-dynamic";
@@ -38,6 +38,11 @@ export async function POST(req: NextRequest) {
   try {
     if (body.action === "run") return NextResponse.json(await runEvolveRoundNow());
     if (body.action === "watch") return NextResponse.json(await runEvolveWatchNow());
+    if (body.action === "set") {
+      return NextResponse.json(
+        await setEvolveEvent({ at: body.at as string | undefined, combo: body.combo as string | undefined, decision: body.decision as string | undefined }),
+      );
+    }
     if (body.action === "notify") {
       const info: any = await getEvolveInfo();
       const a = info.active;

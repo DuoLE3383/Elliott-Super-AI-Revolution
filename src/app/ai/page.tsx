@@ -342,6 +342,7 @@ export default function AiPage() {
   // ── Tu tien hoa (0.2.54) — trang thai vong + lich su quyet dinh ──────────
   const [evo, setEvo] = useState<EvoInfo | null>(null);
   const [evoBusy, setEvoBusy] = useState(false);
+  const [evoSetBusy, setEvoSetBusy] = useState<string | null>(null);
   const [evoMsg, setEvoMsg] = useState("");
 
   useEffect(() => {
@@ -380,6 +381,51 @@ export default function AiPage() {
       setEvoBusy(false);
     }
   }, []);
+
+  // SET thủ công — áp lại cfg snapshot của 1 event lịch sử evolve (nút SET từng mốc).
+  const setEvolveEventUi = useCallback(
+    async (h: EvoInfo["history"][number]) => {
+      const key = `${h.at}|${h.combo}`;
+      if (!window.confirm(t(lang, "ai.evo.set.confirm"))) return;
+      setEvoSetBusy(key);
+      setEvoMsg("");
+      try {
+        const r = await fetch("/api/evolve", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "set", at: h.at, combo: h.combo, decision: h.decision }),
+        });
+        const j = (await r.json().catch(() => null)) as { ok?: boolean; combo?: string; note?: string; error?: string } | null;
+        if (j?.ok) {
+          setEvoMsg(`${t(lang, "ai.evo.set.ok")}: ${j.combo} — ${j.note ?? ""}`.slice(0, 140));
+          const g = await fetch("/api/evolve", { cache: "no-store" });
+          if (g.ok) setEvo((await g.json()) as EvoInfo);
+        } else {
+          setEvoMsg(j?.note ?? j?.error ?? `http-${r.status}`);
+        }
+      } catch {
+        setEvoMsg("error");
+      } finally {
+        setEvoSetBusy(null);
+      }
+    },
+    [lang],
+  );
+
+  /** cfg snapshot của 1 event history (cfgAfter ưu tiên, fallback cfgBefore) — null khi không parse được */
+  const evoEventCfg = (h: EvoInfo["history"][number]): EvoLabCfg | null => {
+    for (const s of [h.cfgAfter, h.cfgBefore]) {
+      if (s) {
+        try {
+          const j = JSON.parse(s) as unknown;
+          if (j && typeof j === "object" && typeof (j as EvoLabCfg).slPct === "number") return j as EvoLabCfg;
+        } catch {
+          /* thử tiếp */
+        }
+      }
+    }
+    return null;
+  };
 
 
   // 0.2.32 — "phan tich nguyen nhan goc": LLM read snapshot thong ke (/api/stats) and only
@@ -1229,7 +1275,10 @@ export default function AiPage() {
               </div>
               {evo && evo.history.length > 0 ? (
                 <div className="rail-scroll max-h-60 space-y-1 overflow-y-auto pr-0.5">
-                  {evo.history.slice(0, 10).map((h, i) => (
+                  {evo.history.slice(0, 10).map((h, i) => {
+                    const setKey = `${h.at}|${h.combo}`;
+                    const evCfg = evoEventCfg(h);
+                    return (
                     <div key={`${h.at}-${i}`} className="rounded-md border border-zinc-800/80 bg-zinc-950/40 px-2 py-1.5 text-[10px]">
                       <span className="flex flex-wrap items-center gap-1.5">
                         <Badge variant="outline" className={`px-1.5 text-[9px] uppercase ${evoBadge(h.decision)}`}>
@@ -1240,14 +1289,26 @@ export default function AiPage() {
                         </span>
                         <span className="shrink-0 font-mono text-zinc-500">{h.combo}</span>
                         {h.name && <span className="whitespace-normal leading-snug text-zinc-300">{h.name}</span>}
+                        {evCfg && (
+                          <button
+                            disabled={evoSetBusy !== null}
+                            title={evoCfg(evCfg)}
+                            onClick={() => void setEvolveEventUi(h)}
+                            className="ml-auto shrink-0 rounded border border-indigo-500/50 bg-indigo-500/10 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-indigo-300 hover:bg-indigo-500/25 disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            {evoSetBusy === setKey ? "…" : t(lang, "ai.evo.set")}
+                          </button>
+                        )}
                       </span>
                       {h.detail && (
                         <span className="mt-0.5 block whitespace-normal leading-snug text-zinc-500" title={h.detail}>
                           {h.detail}
                         </span>
                       )}
+                      {evCfg && <span className="mt-0.5 block font-mono text-[9px] text-zinc-600">{evoCfg(evCfg)}</span>}
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               ) : (
                 <p className="text-[11px] text-zinc-600">{t(lang, "ai.evo.none")}</p>
