@@ -2,6 +2,7 @@
 import { LlmMarquee } from "@/components/desk/llm-marquee";
 import { AutodevBox } from "@/components/desk/autodev-box";
 import { EngineSwitch } from "@/components/desk/engine-switch"; // DESK-ENGINE-SW
+import { TpslBox } from "@/components/desk/tpsl-box"; // DESK-TPSL — same TP/SL logic as /auto
 import { FlashBox } from "@/components/desk/flash-box";
 import { ExchangeConnect } from "@/components/exchange-connect"; // XCONN2
 
@@ -184,6 +185,8 @@ export default function DeskPage() {
             </span>
             {/* DESK-ENGINE-SW — start/stop all engine books, same action as /auto */}
             <EngineSwitch />
+            {/* DESK-TPSL — one box to set TP/SL mode + SL/TP inputs, same logic as /auto */}
+            <TpslBox />
             <FlashBox />
             <AutodevBox />
           </div>
