@@ -1,3 +1,4 @@
+import { DESK_UNITS } from "@/lib/desk/engine";
 "use client";
 
 import type { AccountState, AgentState, FeedEvent } from "@/lib/desk/engine";
