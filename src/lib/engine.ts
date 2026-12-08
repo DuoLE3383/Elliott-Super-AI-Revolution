@@ -3152,10 +3152,25 @@ const evolveBridge: EvolveBridge = {
   closedSince: async (at) => {
     const rows = await db.autoTrade.findMany({
       where: { status: "closed", exitTime: { gte: at }, OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] },
-      select: { pnlPct: true },
+      select: { pnlPct: true, leverage: true, exitKind: true },
     });
     const n = rows.length;
-    return { n, expectancy: n ? rows.reduce((s, r) => s + (r.pnlPct ?? 0), 0) / n : 0 };
+    // 0.6.150 — unit fix for evolveWatch: live pnlPct = movePct × lev − feeRoi(lev)
+    // (ROI on margin, AFTER fees) while the lab baseline (LabConfig leverage=1,
+    // papers.ts has no fee handling) = movePct × 1. Comparing raw pnlPct against
+    // the baseline mixes units — at lev 20 every trade carries −2% fee drag alone
+    // (0.05×20×2) and price moves are amplified ×20 → false reverts (09/12 window:
+    // live −6.299 vs baseline −0.975, but on the same price-move basis live was
+    // ≈ −0.215 — BETTER than baseline). Normalize each trade back to the lab
+    // basis: movePct = (pnlPct + feeRoi(lev)) / lev.
+    const expectancy = n
+      ? rows.reduce((s, r) => {
+          if (r.exitKind === "cancel_pending") return s; // never opened a position — 0 contribution (unchanged)
+          const lev = r.leverage && r.leverage > 0 ? r.leverage : 1;
+          return s + ((r.pnlPct ?? 0) + feeRoi(lev)) / lev;
+        }, 0) / n
+      : 0;
+    return { n, expectancy };
   },
   llmEndpoint: () => {
     const { p } = eng();

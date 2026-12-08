@@ -523,22 +523,34 @@ export async function evolveWatch(bridge: EvolveBridge): Promise<EvolveOutcome> 
     if (!active) return { decision: "keep", combo: "—", note: "No applied configuration is being monitored." };
     const w = await bridge.closedSince(active.at);
     if (w.n < WATCH_N()) return { decision: "keep", combo: active.combo, note: `Monitoring ${w.n}/${WATCH_N()} trades.` };
-    const baseExp = active.metrics?.base?.expectancy ?? 0;
-    const eps = 0.1; // bien nhieu — not hoan tac because different nhau in 0.1%/trade
+    // 0.6.150 — baseline: prefer metrics.base (backtest of the pre-promote cfg);
+    // fall back to metrics.best (backtest of the applied cfg itself, e.g. after a
+    // manual SET). If neither exists there is no fair reference — close monitoring
+    // WITHOUT auto-revert instead of assuming 0 (which reverted almost always).
+    // Live expectancy arrives on the lab basis (price-move %, fee-free, 1x — see
+    // closedSince in engine.ts), so the comparison below is apples-to-apples.
+    const baseExp = active.metrics?.base?.expectancy ?? active.metrics?.best?.expectancy ?? null;
+    if (baseExp == null) {
+      const detail = `Monitoring complete: ${w.n} live trades — no backtest baseline available for this configuration; keeping it (no auto-revert).`;
+      await logRow(active.combo, "confirm", active.name, detail, null, active.cfgAfter, { watch: w });
+      bridge.log(`confirm (no baseline) "${active.name}" — watch n ${w.n}`);
+      return { decision: "confirm", combo: active.combo, note: detail };
+    }
+    const eps = 0.1; // margin — no revert if the gap is within 0.1%/trade
     if (w.expectancy <= baseExp - eps) {
       // TU HOAN TAC — cfg ve nhu before when ap
       if (active.cfgBefore) bridge.applyLab(active.cfgBefore);
-      const detail = `Monitoring complete: ${w.n} live trades, expectancy ${r3(w.expectancy)}% per trade — below the backtest baseline ${r3(baseExp)}; reverted to <code>${active.cfgBefore ? cfgShort(active.cfgBefore) : "—"}</code>.`;
+      const detail = `Monitoring complete: ${w.n} live trades, expectancy ${r3(w.expectancy)}% per trade (price-move basis, fee-free — same units as backtest) — below the backtest baseline ${r3(baseExp)}; reverted to <code>${active.cfgBefore ? cfgShort(active.cfgBefore) : "—"}</code>.`;
       await logRow(active.combo, "revert", active.name, detail, active.cfgAfter, active.cfgBefore, { watch: w });
       bridge.tg(
         `↩️ <b>SELF-EVOLUTION — REVERT</b> ${active.combo}\n` +
-          `<b>${active.name}</b> failed monitoring: ${w.n} trades, expectancy ${r3(w.expectancy)}% per trade vs baseline ${r3(baseExp)}%.\n` +
+          `<b>${active.name}</b> failed monitoring: ${w.n} trades, expectancy ${r3(w.expectancy)}%/trade (price-move basis) vs baseline ${r3(baseExp)}%.\n` +
           `Reverted configuration: <code>${active.cfgBefore ? cfgShort(active.cfgBefore) : "—"}</code>`,
       );
       bridge.log(`revert "${active.name}" — watch exp ${r3(w.expectancy)} vs ${r3(baseExp)}`);
       return { decision: "revert", combo: active.combo, note: detail };
     }
-    const detail = `Monitoring complete: ${w.n} trades, expectancy ${r3(w.expectancy)}% per trade ≥ baseline ${r3(baseExp)} − 0.1; keeping the new configuration.`;
+    const detail = `Monitoring complete: ${w.n} trades, expectancy ${r3(w.expectancy)}% per trade (price-move basis, fee-free) ≥ baseline ${r3(baseExp)} − 0.1; keeping the new configuration.`;
     await logRow(active.combo, "confirm", active.name, detail, null, active.cfgAfter, { watch: w });
     bridge.log(`confirm "${active.name}" — watch exp ${r3(w.expectancy)}`);
     return { decision: "confirm", combo: active.combo, note: detail };
@@ -648,12 +660,14 @@ export async function evolveSetEvent(
   );
   if (!row) return { ok: false, combo, note: "event not found in EvolveLog" };
   let raw: unknown = null;
+  let fromAfter = true;
   for (const s of [row.cfgAfter, row.cfgBefore]) {
     if (s) {
       try {
         const j = JSON.parse(s) as unknown;
         if (j && typeof j === "object") {
           raw = j;
+          fromAfter = s === row.cfgAfter;
           break;
         }
       } catch {
@@ -667,7 +681,21 @@ export async function evolveSetEvent(
   bridge.applyLab(cfg);
   const name = `SET ← ${row.decision}${row.name ? " " + row.name : ""}`.slice(0, 80);
   const detail = `manual SET from ${row.decision} @ ${row.createdAt.toISOString()} — ${cfgShort(cfg)}`;
-  await logRow(combo, "promote", name, detail, before, cfg, null);
+  // 0.6.150 — carry the applied cfg's own backtest as the monitoring baseline
+  // (cfgAfter on a promote row = the promoted cfg → metrics.best; fallback
+  // cfgBefore on keep/confirm rows = the old cfg → metrics.base). Without it the
+  // SET row has metrics=null → evolveWatch assumed baseline 0 and the manual SET
+  // was auto-reverted on the first mildly negative watch window.
+  let baseline: LabMetrics | null = null;
+  if (row.metrics) {
+    try {
+      const j = JSON.parse(row.metrics) as { base?: LabMetrics | null; best?: LabMetrics | null };
+      baseline = (fromAfter ? j.best : j.base) ?? null;
+    } catch {
+      /* unparsable metrics — baseline stays null, watch closes without revert */
+    }
+  }
+  await logRow(combo, "promote", name, detail, before, cfg, baseline ? { base: baseline } : null);
   bridge.log(`SET ${combo} ← ${row.decision} @ ${row.createdAt.toISOString()} — ${cfgShort(cfg)}`);
   bridge.tg(`🧬 <b>SET</b> ${combo} — apply config from event <b>${row.decision}</b>\n${cfgShort(cfg)}`);
   return { ok: true, combo, note: cfgShort(cfg) };
