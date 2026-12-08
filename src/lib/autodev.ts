@@ -502,11 +502,19 @@ async function git(repoRoot: string, args: string[], timeoutMs = 120_000): Promi
 }
 
 async function repoHygiene(repoRoot: string): Promise<boolean> {
-  try { await git(repoRoot, ["fetch", "origin", "main"], 60_000); } catch { return false; }
+  const localOnly = process.env.AUTODEV_PUSH !== "1";
+  try { await git(repoRoot, ["fetch", "origin", "main"], 60_000); } catch {
+    if (!localOnly) return false;
+    console.log("[autodev] fetch origin failed - local-only, continue clean-tree check only");
+  }
   const dirty = (await git(repoRoot, ["status", "--porcelain"])).trim();
   if (dirty) {
     console.warn("[autodev] working tree is dirty — refusing to modify or reset it");
     return false;
+  }
+  if (localOnly) {
+    console.log("[autodev] local-only (AUTODEV_PUSH!=1) - skip HEAD==origin/main check, chi can clean tree");
+    return true;
   }
   const head = (await git(repoRoot, ["rev-parse", "HEAD"])).trim();
   const upstream = (await git(repoRoot, ["rev-parse", "origin/main"])).trim();
