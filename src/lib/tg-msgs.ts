@@ -122,6 +122,15 @@ export const msgClose = (r: AutoTradeRow, closed: number, winRate: number, netPn
   const runner = share > 0 && share < 1 && banked != null ? ((r.pnlPct ?? 0) - share * banked) / (1 - share) : null;
   const slP = slPrice(r.side, r.entryPrice, r.slPct);
   const exP = r.exitPrice ?? 0;
+  // Trigger vs fill: closeTradeDirect lưu cả 2 — trigger là giá chạm stop,
+  // fill là lastPrice tại tick chốt. Lệch đáng kể = giá bật/quét giữa 2 nhịp
+  // watcher (SL-confirm bounce / trail soft-stop).
+  const trig = x.exitTriggerPrice ?? 0;
+  const fillP = x.exitFillPrice ?? 0;
+  const trigGap = trig > 0 && fillP > 0 ? (Math.abs(fillP - trig) / trig) * 100 : 0;
+  // PnL ròng ≈ trọn phí round-trip → giải thích rõ (CHZUSDT 09/12: entry=exit
+  // 0.0072, ROI −2.00% = toàn bộ phí taker 2 chiều ×20, không phải lỗi tính).
+  const feesOnly = (r.pnlPct ?? 0) < 0 && Math.abs((r.pnlPct ?? 0) + feeRt) <= 0.5;
   const slip = exP > 0 ? (r.side === "SHORT" ? ((exP - slP) / r.entryPrice) * 100 : ((slP - exP) / r.entryPrice) * 100) : 0;
   const deltaUsdt = ((x as any).stakeAmt ?? 0) * ((r as any).pnlPct ?? 0) / 100; // S x PnL%
   // Unified dry-run Balance AFTER this close (caller passes readUnifiedSettled).
@@ -132,11 +141,13 @@ export const msgClose = (r: AutoTradeRow, closed: number, winRate: number, netPn
   return [
     ...buildTradeHeader("🤖", `AUTO #CLOSE · ${kindTag(r.exitKind).replace("TRAILING STOP", "#TRAIL STOP")}`, r),
     `🎯 Entry ${fmtPrice(r.entryPrice)} → 🚪 Exit <b>${fmtPrice(r.exitPrice ?? 0)}</b>`,
+    ...(trigGap > 0.05 ? [`⚠️ Trigger ${fmtPrice(trig)} → fill(last) ${fmtPrice(fillP)} — giá lệch ${trigGap.toFixed(2)}% giữa lúc chạm stop và lúc fill`] : []),
     `📐 Plan: SL ${r.slPct.toFixed(2)}% · TP ${r.tpPct.toFixed(2)}% · Lev ${levTxt(r.leverage)} · Score ${(r.score ?? 0).toFixed(2)} · AUC ${(r.auc ?? 0).toFixed(2)} · ACC ${(r.acc ?? 0).toFixed(2)}%`,
     "",
     banked != null && runner != null
       ? `💵 PnL: Banked ${banked >= 0 ? "+" : ""}${banked.toFixed(2)}% × ${(share * 100).toFixed(2)}% stake + Runner ${runner >= 0 ? "+" : ""}${runner.toFixed(2)}% × ${((1 - share) * 100).toFixed(2)}% stake = <b>${(r.pnlPct ?? 0) >= 0 ? "+" : ""}${(r.pnlPct ?? 0).toFixed(2)}% total ROI</b>`
       : `💵 PnL (ROI): <b>${(r.pnlPct ?? 0) >= 0 ? "+" : ""}${(r.pnlPct ?? 0).toFixed(2)}%</b>${feeRt > 0 ? ` · fees −${feeRt.toFixed(2)}%` : ""}`,
+    ...(feesOnly ? [`ℹ️ Giá fill đã bật lại gần entry giữa 2 nhịp watcher — ROI ròng ≈ trọn phí round-trip (taker 2 chiều ×${r.leverage}). Vẫn rẻ hơn ăn trọn SL −${(r.slPct * r.leverage).toFixed(2)}% ROI.`] : []),
     `💰 ${balanceLine(balBefore, balAfter)}`,
     "",
     ...(slip > 0 ? [`⚠ Slippage +${slip.toFixed(2)}% price — exit ${fmtPrice(exP)} went past SL ${fmtPrice(slP)}`, ""] : []),
