@@ -1,3 +1,4 @@
+export const runtime = 'nodejs';
 // Next.js instrumentation hook — runs once when the server boots (Node runtime).
 // Two jobs, both "make the app work on real VPS boxes":
 //   1. Load .env manually. `next dev` / `next start` and systemd's

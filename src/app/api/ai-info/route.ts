@@ -1,3 +1,4 @@
+export const runtime = 'nodejs';
 // ─── /api/ai-info — trang "AI & Settings": model hoc gi, hoc bao nhieu ────────
 // GET → gom mot cho cho trang /ai:
 //   runs        — lich su train/finetune (FinetuneRun DB) + champion each combo
