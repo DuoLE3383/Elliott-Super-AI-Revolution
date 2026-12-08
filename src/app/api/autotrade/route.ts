@@ -1,3 +1,4 @@
+export const runtime = "nodejs";
 // ─── /api/autotrade — dry-run auto-trading position book ─────────────────────
 // GET   → { trades, open, capital, stats } — capital = last closed capitalAfter,
 //         falling back to the open position's entry capital (never null while a

@@ -1,0 +1,66 @@
+--- a/src/components/desk/tpsl-box.tsx
++++ b/src/components/desk/tpsl-box.tsx
+@@ -46,6 +46,9 @@
+   const [sync, setSync] = useState<"idle" | "sending" | "ok" | "fail">("idle");
+   const syncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+   const cfgRef = useRef<AutoConfig | null>(null);
++  const [slTxt, setSlTxt] = useState<string | null>(null);
++  const [tpTxt, setTpTxt] = useState<string | null>(null);
++  const [atrTxt, setAtrTxt] = useState<string | null>(null);
+ 
+   // hydrate from localStorage after mount (client-only — same key as /auto)
+   useEffect(() => {
+@@ -150,9 +153,14 @@
+                   min={0.5}
+                   max={5}
+                   step={0.1}
+-                  value={cfg?.atrCoef ?? 1.5}
+-                  onChange={(e) => patch({ atrCoef: Math.min(5, Math.max(0.5, Number(e.target.value) || 1.5)) })}
+-                  className="h-6 w-12 rounded-sm border border-sky-900/60 bg-zinc-950/60 px-1.5 font-mono text-xs text-sky-300 outline-none focus:border-sky-400/40"
++                  value={atrTxt ?? String(cfg?.atrCoef ?? 1.5)}
++                  onChange={(e) => {
++                    setAtrTxt(e.target.value);
++                    const n = Number(e.target.value);
++                    if (Number.isFinite(n) && n >= 0.5) patch({ atrCoef: Math.min(5, n) });
++                  }}
++                  onBlur={() => setAtrTxt(null)}
++                  className="h-7 w-14 rounded-sm border border-sky-900/60 bg-zinc-950/60 px-1.5 font-mono text-[10px] text-sky-300 outline-none focus:border-sky-400/40"
+                 />
+                 ×
+               </label>
+@@ -168,9 +176,14 @@
+                     min={0.2}
+                     max={20}
+                     step={0.1}
+-                    value={cfg?.slPct ?? 1}
+-                    onChange={(e) => patch({ slPct: Math.min(20, Math.max(0.2, Number(e.target.value) || 1)) })}
+-                    className="h-6 w-14 rounded-sm border border-rose-900/60 bg-zinc-950/60 px-1.5 font-mono text-xs text-rose-300 outline-none focus:border-rose-400/40"
++                    value={slTxt ?? String(cfg?.slPct ?? 1)}
++                    onChange={(e) => {
++                      setSlTxt(e.target.value);
++                      const n = Number(e.target.value);
++                      if (Number.isFinite(n) && n >= 0.2) patch({ slPct: Math.min(20, n) });
++                    }}
++                    onBlur={() => setSlTxt(null)}
++                    className="h-7 w-16 rounded-sm border border-rose-900/60 bg-zinc-950/60 px-1.5 font-mono text-[10px] text-rose-300 outline-none focus:border-rose-400/40"
+                   />
+                   <span className="tracking-[0.14em] text-zinc-500">TP</span>
+                   <input
+@@ -178,9 +191,14 @@
+                     min={0.2}
+                     max={30}
+                     step={0.1}
+-                    value={cfg?.tpPct ?? 1.5}
+-                    onChange={(e) => patch({ tpPct: Math.min(30, Math.max(0.2, Number(e.target.value) || 1.5)) })}
+-                    className="h-6 w-14 rounded-sm border border-emerald-900/60 bg-zinc-950/60 px-1.5 font-mono text-xs text-emerald-300 outline-none focus:border-emerald-400/40"
++                    value={tpTxt ?? String(cfg?.tpPct ?? 1.5)}
++                    onChange={(e) => {
++                      setTpTxt(e.target.value);
++                      const n = Number(e.target.value);
++                      if (Number.isFinite(n) && n >= 0.2) patch({ tpPct: Math.min(30, n) });
++                    }}
++                    onBlur={() => setTpTxt(null)}
++                    className="h-7 w-16 rounded-sm border border-emerald-900/60 bg-zinc-950/60 px-1.5 font-mono text-[10px] text-emerald-300 outline-none focus:border-emerald-400/40"
+                   />
+                   <span className="text-zinc-600">%</span>
+                   <span className="ml-auto text-zinc-500" title="reward:risk on price move">
