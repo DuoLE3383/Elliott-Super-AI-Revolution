@@ -1885,7 +1885,7 @@ async function cycleTick(): Promise<void> {
     const opens = (st.opens ?? (st.open ? [st.open] : [])).filter((o) => !isFlashMethod(o.methodId));
     const mainTrades = (st.trades ?? []).filter((t) => !isFlashMethod(t.methodId));
     for (const open of opens) {
-      const price = await markPriceOf(open.symbol);
+      const price = await lastPriceOf(open.symbol).catch(() => 0) || await markPriceOf(open.symbol); // FIX entry-exit lastPrice: pending priceTouched bang last
       if (price > 0) {
         // 1.0) 0.3.3 — MOT luong cham thoat dung chung voi watcher (evalExit):
         // trailing / liq / TP1-runner / TP2 / runner-trail / SL-confirm / DCA-at-stop
