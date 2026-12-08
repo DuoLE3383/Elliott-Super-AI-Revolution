@@ -666,8 +666,13 @@ export async function closeTradeDirect(
   // 0.6.x - RE-TAG (SL-confirm bounce): caller ghi "sl" nhung exit co lai — gia
   // cham stop roi rut lai truoc khi step.close kip dong (ETH 06/12: +0.81% ROI
   // tag SL; BNB +3.87% tuong tu). movePct sign-correct: duong = lai.
-  if (exitKind === "sl" && movePct > 0) {
-    console.log(`[engine] exit re-tag ${row.symbol} ${row.interval} ${row.side}: sl-tagged but move +${movePct.toFixed(2)}% (SL-confirm bounce) -> trail`);
+  // FIX 09/12 (CHZUSDT): re-tag CHI khi exit thuc su co LAI RONG (move × lev >
+  // phi round-trip). Bounce ve dung entry (move ≈ 0, ROI = −feeRoi = −2% o
+  // ×20) van la THUA PHI — giu tag "sl" trung thay vi "trail" lam nguoi doc
+  // tuong bot chot loi nhuan cung gia. feeMovePct = % gia tuong duong phi RT.
+  const feeMovePct = feeRoi(row.leverage) / Math.max(1, row.leverage);
+  if (exitKind === "sl" && movePct > feeMovePct) {
+    console.log(`[engine] exit re-tag ${row.symbol} ${row.interval} ${row.side}: sl-tagged but move +${movePct.toFixed(2)}% > fees ${feeMovePct.toFixed(2)}% (SL-confirm bounce, net+) -> trail`);
     exitKind = "trail";
   }
   const claim = await db.autoTrade.updateMany({
