@@ -1,10 +1,6 @@
 {
   "name": "nextjs_tailwind_shadcn_ts",
-<<<<<<< HEAD
   "version": "0.6.119",
-=======
-  "version": "0.6.129",
->>>>>>> parent of 2e5287b (Revert "update 11:19 0812 big update")
   "private": true,
   "scripts": {
     "dev": "next dev -p 3000 2>&1 | tee dev.log",
