@@ -628,7 +628,7 @@ async function verify(repoRoot: string): Promise<{ ok: boolean; log: string }> {
 async function runCycle(repoRoot: string, bug: AutodevBug): Promise<boolean> {
   console.log(`[autodev] cycle start — bug: ${bug.title} (x${bug.count})`);
   if (!(await repoHygiene(repoRoot))) {
-    console.warn("[autodev] repository is not clean and synced with origin/main, or git fetch failed — skip this cycle");
+    console.warn("[autodev] repository is not clean (local-only: AUTODEV_PUSH=false, synced check skipped) — skip this cycle");
     return false;
   }
   // context: files from stack + recent commits
