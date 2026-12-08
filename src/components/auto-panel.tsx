@@ -979,15 +979,17 @@ const capitalNow = (auto as any)?.balance ?? (auto as any)?.equity ?? auto?.capi
                             const roi2 = o.entryPrice && mark2 ? (String(o.side ?? "").toUpperCase() === "SHORT" ? (o.entryPrice - mark2) / o.entryPrice : (mark2 - o.entryPrice) / o.entryPrice) * 100 * Number((o as any).leverage ?? 1) : 0;
                             by[key] += (margin2 * roi2) / 100;
                           }
-                          const START_CAP = 1000; // von goc
-                          // HIEN THI ONLY: FREE = wallet-settled (da tru Locked), LOCKED = tot.margin da tinh san, khong doi cong thuc stake/settle
-                          const FREE = Number((capitalNow ?? START_CAP) as any);
+                          const START_CAP = 1000; // start capital
+                          // DISPLAY ONLY: TOTAL = wallet-settled (Total = start + realized PnL), FREE = Total - Locked
+                          // freqtrade: Settled = Total, do NOT do FREE + Locked (double-count)
+                          const TOTAL = Number((capitalNow ?? START_CAP) as any);
                           const LOCKED = Number((tot as any).margin ?? 0);
-                          const B = FREE + LOCKED; // von Realized, chua tinh unrealized
+                          const FREE = Math.round((TOTAL - LOCKED) * 100) / 100;
+                          const B = TOTAL; // Settled = Total
                           const REALIZED = B - START_CAP;
                           const UNREALIZED = (tot as any).pnl ?? 0;
                           const EQUITY = B + UNREALIZED;
-                          const totalPnl = UNREALIZED;
+                          const totalPnl = REALIZED; // Total PNL = Realized = Total - Start
                           const fmt2 = (v: number) => `${v >= 0 ? "+" : ""}$${v.toFixed(2)}`;
                           return (
                             <div className="mt-2 space-y-1">

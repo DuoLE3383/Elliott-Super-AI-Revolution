@@ -1322,7 +1322,7 @@ export function statLines(st: AutoState, sinceMs: number, title: string, periodL
   const pnlUsd: number = pnlParts.reduce((a: number, v) => a + (v ?? 0), 0);
   const pnlTxt = pnlParts.some((v) => v != null) ? `PnL <b>${pnlUsd >= 0 ? "+" : ""}${pnlUsd.toFixed(2)} USDT</b>` : "PnL —";
   const wr = recent.length ? `${Math.round((wins / recent.length) * 100)}%` : "—";
-  // Balance Δ dung lai tu delta chuan: start = balance current − Σ PnL cua so
+  // Balance Δ derived from standard delta: start = balance current − Σ PnL cua so
   const eqEnd = Number(st.capital);
   const eqStart = eqEnd - pnlUsd;
   const eqDelta = Number.isFinite(eqEnd) && eqEnd > 0 && eqStart > 0 && pnlParts.some((v) => v != null) ? (pnlUsd / eqStart) * 100 : null;
@@ -1330,7 +1330,12 @@ export function statLines(st: AutoState, sinceMs: number, title: string, periodL
   const eqTxt2 = eqDelta != null ? ` · Balance Δ ${eqDelta >= 0 ? "+" : ""}${eqDelta.toFixed(2)}%` : "";
   const capLabel = periodLabel.charAt(0).toUpperCase() + periodLabel.slice(1);
   const eq = st.capital != null ? st.capital.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—";
-  // TG UPGRADE — Agent header: fetch agent tu state if has, fallback HERCULES
+  // Total PNL (all-time) = Total - Start. Start = wallet capital (1000) from DB.
+  const startCap = 1000;
+  const totalPnl = Number.isFinite(eqEnd) ? eqEnd - startCap : 0;
+  const totalPnlPct = startCap > 0 ? (totalPnl / startCap) * 100 : 0;
+  const totalPnlTxt = `${totalPnl >= 0 ? "+" : ""}${totalPnl.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USDT (${totalPnlPct >= 0 ? "+" : ""}${totalPnlPct.toFixed(2)}%)`;
+  // TG UPGRADE — Agent header: fetch agent from state if present, fallback HERCULES
   const anySt0 = st as any;
   const agentId = (anySt0.agent || anySt0.cfg?.agent || "HERCULES") as string;
   const ag = agentGateTuple(agentId); // [risk, score, auc, acc] — same nguon engine/UI
@@ -1342,7 +1347,7 @@ export function statLines(st: AutoState, sinceMs: number, title: string, periodL
     `${agentIcon} Agent: <b>${agentId}</b> · Risk ${ag[0]}% · ${floor ? `Gate ${floor.src}: Score ${floor.minScore} / AUC ${floor.minAuc.toFixed(2)} / ACC ${floor.minAcc}%` : "Gate: see /ai"} · Runner ${runnerTxt}`,
     DIGEST_HR,
     `📊 <b>${capLabel}</b>: ${opened.length} opened · ${recent.length} closed · WR <b>${wr}</b>${eqTxt2} · ${roi} · ${pnlTxt}`,
-    `💰 BALANCE <b>${eq}</b> USDT · ${st.stats.closed} closed all-time${st.open ? " · 1 open" : ""} · WR ${st.stats.closed ? `${st.stats.winRate.toFixed(2)}%` : "—"}`,
+    `💰 BALANCE <b>${eq}</b> USDT · ${st.stats.closed} closed all-time | Total PNL <b>${totalPnlTxt}</b>${st.open ? " · 1 open" : ""} · WR ${st.stats.closed ? `${st.stats.winRate.toFixed(2)}%` : "—"}`,
   ];
   const best = (st.byCombo ?? []).filter((c) => c.closed >= 3).sort((a, b) => b.winRate - a.winRate)[0];
   if (best && recent.length > 0) lines.push(`🏆 Best: <b>#${baseSym(best.symbol)}</b> ${best.interval} · WR ${best.winRate.toFixed(2)}% (${best.closed} trades)`);
@@ -1351,8 +1356,8 @@ export function statLines(st: AutoState, sinceMs: number, title: string, periodL
 
   lines.push("");
   if (recent.length === 0) {
-    // HOURLY 0 lenh: chi 1 dong ly do — khong nhoi Best/Books/Scan/Did/Sleep (filler lap moi gio).
-    // Lesson/autopsy KHONG nam o day: chi gui when autopsy that su xong (tin AUTOPSY rieng).
+    // HOURLY 0 trades: only 1 reason line — do not stuff Best/Books/Scan/Did/Sleep (filler lap moi gio).
+    // Lesson/autopsy does NOT live here: only send when autopsy that su xong (tin AUTOPSY rieng).
     // 0.3.35 — not gop cung "noise guard": ly do that nam o status engine
     const why = (anySt0.lastCycleStatus || anySt0.cfg?.lastCycleStatus || "").toString().slice(0, 120);
     lines.push(
@@ -1363,7 +1368,7 @@ export function statLines(st: AutoState, sinceMs: number, title: string, periodL
     return lines;
   }
 
-  // 📋 Top 5 lai most + Top 5 lo most — rut gon, not do full 40 trade
+  // 📋 Top 5 biggest wins + Top 5 biggest losses — condensed, not do full 40 trade
   const fmtT = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", hour12: false });
   const rowOf = (x: (typeof recent)[number]) => {
     const at = new Date(x.exitTime ?? x.entryTime);
@@ -1383,8 +1388,8 @@ export function statLines(st: AutoState, sinceMs: number, title: string, periodL
   if (recent.length > winners.length + losers.length) lines.push(`…+${recent.length - winners.length - losers.length} other trades`);
 
   // 💡 Lesson rollup (0.2.71) — when per-trade AUTOPSY is mute (TG_MUTE), bai
-  // hoc VAN lot enter digest: fetch autopsy MOI NHAT in cua book, gon 1 dong.
-  // JSON hong / rong → skip im lang; not has trade nao → not in gi them.
+  // hoc VAN lot enter digest: fetch autopsy LATEST in cua book, gon 1 dong.
+  // Broken / empty JSON → skip silently; not has trade nao → not in gi them.
   if ((st.stats?.closed ?? 0) < 10) {
     lines.push("", `💡 Lesson: Not enough samples (n=${st.stats?.closed ?? 0}/10); at least 10 closed trades are required.`);
   } else if (recent.slice(0, 10).every((x) => (x.pnlPct ?? 0) <= 0)) for (const x of recent) {

@@ -16,8 +16,8 @@
 // KHONG officer, KHONG wyckoff/whale/memory gate. KHONG kill-switch (da xoa).
 // Giu: cooldown 60m sau lenh thua cung symbol|tf, hardGate vi-trong
 // (fee inversion + liq vs SL).
-// ─── VON: stake tu VI FLASH (getWallet("flash") = flash-settled - locked) ──
-// Mac dinh 1% vi flash 100K = 1000 USDT/lenh, max 3 lenh mo (FLASH_MAX_OPEN).
+// ─── CAPITAL: stake from FLASH wallet (getWallet("flash") = flash-settled - locked) ──
+// Mac dinh 1% flash wallet 100K = 1000 USDT/lenh, max 3 lenh mo (FLASH_MAX_OPEN).
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -357,5 +357,5 @@ export function flashBoot(): void {
   booted = true;
   setInterval(() => void flashScan(), 30_000);
   setInterval(() => void flashWatch(), 10_000);
-  if (enabled()) console.log("[flash] booted ON(bookb) — floor " + MIN_PROB + ", score " + MIN_SCORE + ", TF " + (TFS.join("/") || "all") + ", lev+SL/TP bookB, stake " + STAKE_PCT + "% vi flash, maxOpen " + MAX_OPEN + ", ttl " + (SCAN_TTL_MS / 60_000) + "p");
+  if (enabled()) console.log("[flash] booted ON(bookb) — floor " + MIN_PROB + ", score " + MIN_SCORE + ", TF " + (TFS.join("/") || "all") + ", lev+SL/TP bookB, stake " + STAKE_PCT + "% flash wallet, maxOpen " + MAX_OPEN + ", ttl " + (SCAN_TTL_MS / 60_000) + "p");
 }

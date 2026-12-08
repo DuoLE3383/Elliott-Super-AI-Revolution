@@ -158,7 +158,7 @@ export function decideVulcanLive(candles: Candle[], open: VulcanOpenState | null
 // ── So & chuoi von ───────────────────────────────────────────────────────────
 
 // SINGLE LEDGER: von dau cho lenh moi = wallet-settled (so cai duy nhat), khong dung chuoi capitalAfter rieng cua A nua.
-// capitalBefore chi de exit so, von that luon lay tu wallet-settled - lockedMargin o engine B / getLockedMargin.
+// capitalBefore chi de exit so, real capital always from wallet-settled - lockedMargin o engine B / getLockedMargin.
 async function vulcanChainHead(): Promise<number> {
   return await getWallet();
 }

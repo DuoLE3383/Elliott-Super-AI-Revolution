@@ -36,6 +36,14 @@ export async function proxy(req: NextRequest) {
   if (ok) return NextResponse.next();
 
   const { pathname, search } = req.nextUrl;
+  if (pathname === "/api/autodev/status") return NextResponse.next();
+  // Local-only: allow autodev/report from localhost for manual testing (external still blocked by auth)
+  if (pathname === "/api/autodev/report") {
+    const fwd = req.headers.get("x-forwarded-for") || "";
+    const ip = req.headers.get("x-real-ip") || fwd.split(",")[0]?.trim() || "";
+    // Next.js dev/prod behind pm2: localhost has no forwarded IP or is 127.0.0.1 / ::1
+    if (!ip || ip === "127.0.0.1" || ip === "::1" || ip === "::ffff:127.0.0.1") return NextResponse.next();
+  }
   if (pathname.startsWith("/api/")) {
     // WATCHDOG-LOOPBACK — the local watchdog probes /api/engine and
     // /api/llm/test without a session cookie. Exempt those two ONLY for

@@ -69,6 +69,7 @@ import {
   type ScanRow,
 } from "./autotrade";
 import { sessionOf, sessionOverlap, sessionStats, sessionAge, nextSessionOpen } from "./market";
+import { getAllFromDB } from "./db-balance";
 import { readAutoState, serialize } from "./autostate";
 import { autopsyBackfill, autopsyClosedTrade, autopsyGate, computeRegime, recentAutopsyLessons, recentFlipLessons } from "./autopsy";
 import { aliasFuturesSymbol, type EngineSettings, type Ticker } from "./types";
@@ -2307,7 +2308,7 @@ async function cycleTick(): Promise<void> {
       }
     }
     const stNow = await readAutoState();
-    const capitalNow = stNow.capital ?? c.capital;
+    const capitalNow = (await getAllFromDB('main').catch(() => null))?.total ?? stNow.capital ?? c.capital; // SYNC-FROM-DB: Total 2243
     const usedMargin = await getLockedMargin().catch(() => 0); // real wallet: locked across ALL books, not just Book B
     // multi-position: von gioi han = tong margin, khong gioi han so lenh
     // (khoi tier/stake already doi up before LLM review — xem M3 phia above)
@@ -2523,7 +2524,7 @@ async function tryFlip(open: AutoTradeRow, row: ScanRow, price: number): Promise
   const existing = await db.autoTrade.findFirst({ where: { status: "open", symbol: row.symbol, interval: row.interval, OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] } });
   if (existing) return true; // watcher/luong different vua open — do not dung enter
   const stNow = await readAutoState();
-  const capitalNow = stNow.capital ?? c.capital;
+  const capitalNow = (await getAllFromDB('main').catch(() => null))?.total ?? stNow.capital ?? c.capital; // SYNC-FROM-DB: Total 2243
   // RISK ENVELOPE — flip cam stake DA KEP tran nhu trade thuong (mot nguon)
   const stakeUsed = clampStake(c.riskPct);
   if (stakeUsed < c.riskPct) {

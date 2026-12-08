@@ -19,7 +19,7 @@ import { db } from "@/lib/db";
 import { engineSnapshot } from "@/lib/engine";
 import { readAutoState } from "@/lib/autostate";
 import { readUnifiedSettled, isFlashMethod } from "@/lib/unified-balance";
-// TACH FLASH — flash la vi lab rieng (settle o flash-settled): khong tinh
+// SPLIT FLASH - flash is a separate lab wallet (settled in flash-settled): exclude
 // vao ledger book B cua /auto tiles + strategy cards + /stats.
 import { comboStats, isTradeable, type ScanRow } from "@/lib/autotrade";
 import { readDqfFile, DQF_MIN_N, type DqfBand } from "@/lib/dqf";
@@ -497,17 +497,17 @@ export async function buildStatsSnapshot(): Promise<StatsSnapshot> {
     const st = st0 ?? (await readAutoState());
     const lw = pval("LESSON_WEIGHT", LESSON_WEIGHT);
     // H8 — chain check new: MOI closed trade must has stakeAmt > 0 (nguon delta USDT
-    // duy most of single ledger). Chuoi capitalBefore/capitalAfter already dead.
+    // keep single ledger). capitalBefore/capitalAfter chain already dead.
     const closedCurve = (await db.autoTrade.findMany({
-      // TACH FLASH - loc flash trong DB truoc take (loc sau take lam mat history cu)
+      // SPLIT FLASH - filter flash in DB before take (filtering after take loses old history)
       where: { status: "closed", exitTime: { not: null }, OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] },
       select: { exitTime: true, stakeAmt: true, pnlPct: true, methodId: true },
       orderBy: { exitTime: "desc" },
       take: 300,
     }));
     const chainOk = closedCurve.length === 0 || closedCurve.every((r) => (r.stakeAmt ?? 0) > 0);
-    // duong von: tai lap tu delta = stakeAmt × pnlPct/100, neo enter vi settled
-    // current hanh — diem cuoi of duong luon bang so du that (not con lech UI/Telegram)
+    // capital curve: rebuild from delta = stakeAmt x pnlPct/100, anchored to settled wallet
+    // current behavior - last point of curve always equals real balance (no UI/Telegram drift)
     const deltas = closedCurve.map((r) => ((r.stakeAmt ?? 0) * (r.pnlPct ?? 0)) / 100);
     const settledNow = (await readUnifiedSettled().catch(() => null))?.balance ?? null;
     let cum = settledNow != null ? Math.round((settledNow - deltas.reduce((s, x) => s + x, 0)) * 100) / 100 : 0;

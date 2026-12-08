@@ -139,8 +139,8 @@ export function RightRail({
   events: FeedEvent[];
   positions?: RailPosition[] | null;
 }) {
-  // DESK-EVENTS — hien TAT CA position flash that (khong cap theo 12 agent);
-  // positions la danh sach day tu useDeskLive, fallback theo agent de tuong thich.
+  // DESK-EVENTS - show ALL real flash positions (not capped to 12 agents);
+  // positions is the list pushed from useDeskLive, fallback to agent for compatibility.
   const held = agents.filter((a) => a.position);
   const railPositions: RailPosition[] =
     positions && positions.length > 0

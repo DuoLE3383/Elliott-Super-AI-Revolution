@@ -1,5 +1,5 @@
 // Unified dry-run Balance — one number for every display.
-// freqtrade dry-run: DryRunState "wallet-settled" = Total = start + realized PnL (chi doi khi CLOSE). Free = Total - Locked, tinh on-the-fly, khong luu.
+// freqtrade dry-run: DryRunState "wallet-settled" = Total = start + realized PnL (changes only on CLOSE). Free = Total - Locked, computed on-the-fly, not stored.
 // Updated on every close by bumpSettledWallet(delta) — no full-history scan.
 // "wallet" stays as START capital (for ROI denominator), never mutated by closes.
 // Fallback: if "wallet-settled" missing, recompute from sum and create it.
@@ -17,8 +17,8 @@ export interface UnifiedSettled {
 const r2 = (x: number): number => Math.round(x * 100) / 100;
 
 // ─── Ledger scopes — flash wallet tách khỏi dry-run chính ───
-// main : start "wallet"  + free "wallet-settled" (mọi book, TRỪ lệnh flash*)
-// flash: start "flash"   + free "flash-settled"  (chỉ AutoTrade methodId flash*)
+// main : start "wallet" + free "wallet-settled" (all books, EXCEPT flash* orders)
+// flash: start "flash" + free "flash-settled" (only AutoTrade methodId flash*)
 // Khi bật LIVE, ví thật là Binance live wallet (LiveBook + binance-live keys).
 export type LedgerScope = "main" | "flash";
 const SCOPES = {
@@ -27,13 +27,13 @@ const SCOPES = {
 } as const;
 const FLASH_PREFIX = "flash";
 const FLASH_START = 100000;
-/** methodId có thuộc ví flash không (prefix "flash") — dùng chung cho stake/settle/close. */
+/** Does methodId belong to flash wallet (prefix "flash") - shared for stake/settle/close. */
 export const isFlashMethod = (m?: string | null): boolean => typeof m === "string" && m.startsWith(FLASH_PREFIX);
 
 async function sumClosedDelta(scope: LedgerScope = "main"): Promise<{ delta: number; closed: number; wins: number }> {
-  // H8 — delta tung closed trade = stakeAmt × pnlPct/100 (single ledger: S khoa luc
-  // open, ROI above S). Chuoi capitalBefore/capitalAfter already dead after migration —
-  // dung no is delta luon = 0 and syncsettle keo balance ve start gia.
+  // H8 - delta per closed trade = stakeAmt x pnlPct/100 (single ledger: S locked at
+  // open, ROI on S). capitalBefore/capitalAfter chain already dead after migration -
+  // using it as delta is always 0 and syncSettled pulls balance back to start price.
   let delta = 0, closed = 0, wins = 0;
   if (scope === "flash") {
     const rows: any[] = await db.autoTrade.findMany({
@@ -89,9 +89,9 @@ export async function syncSettledWallet(scope: LedgerScope = "main"): Promise<nu
 
 export async function bumpSettledWallet(delta: number, scope: LedgerScope = "main"): Promise<void> {
   if (!Number.isFinite(delta) || delta === 0) return;
-  // H4 — row thieu then sync tu lich su TRUOC roi still ap delta; before here ham
-  // return som and BO nguyen delta in progress goi (stake not khoa / close not cong
-  // tien). Error DB not con is nuot: caller (settle path) will thay and hoan trade.
+  // H4 - if row missing then sync from history FIRST then still apply delta; before here function
+  // returned early and LOST the whole delta in in-progress call (stake not locked / close not added
+  // money). DB error is no longer swallowed: caller (settle path) will see and revert trade.
   const ids = SCOPES[scope];
   const existing = await db.dryRunState.findUnique({ where: { id: ids.settled } }).catch(() => null);
   if (!existing) await syncSettledWallet(scope);
@@ -171,14 +171,14 @@ export async function getWalletSnapshot(scope: LedgerScope = "main"): Promise<{ 
 }
 
 // ─── Tách ví flash khỏi main — CHẠY 1 LẦN, idempotent ───
-// flash-settled = 1000 + Σ delta lệnh flash* closed; main wallet-settled bị trừ
+// flash-settled = 1000 + sum delta flash* closed orders; main wallet-settled is subtracted
 // lại đúng phần đó → main_mới + flash = main_cũ + 1000 (vốn flash mới).
 export async function splitFlashLedger(): Promise<{ ok: boolean; alreadySplit: boolean; flashSettled: number; flashDelta: number; flashOpen: number; rebased: boolean }> {
   const existing = await db.dryRunState.findUnique({ where: { id: SCOPES.flash.settled } }).catch(() => null);
   const agg = await sumClosedDelta("flash");
   const flashOpen = await sumOpenStakeAmt("flash");
   // alreadySplit CHỈ khi row là kết quả split thật (note "flash-split") — nếu
-  // flash-settled tự được tạo sớm bởi readUnifiedSettled (note "settled", ví dụ
+  // flash-settled is created early by readUnifiedSettled (note "settled", e.g.
   // ai đó GET /api/flash/wallet trước khi split) thì vẫn PHẢI rebase main,
   // nếu không main còn giữ phần delta flash → double count.
   if (existing && existing.note === "flash-split") {
@@ -199,9 +199,9 @@ export async function splitFlashLedger(): Promise<{ ok: boolean; alreadySplit: b
     create: { id: SCOPES.flash.start, capital: FLASH_START, resetAt: new Date(), note: "flash-start" },
     update: {},
   }).catch(() => null);
-  // trừ cả stake đang mở (mở đã trừ khỏi settled) → free đúng sau split bất kể
+  // subtract open stake too (open already subtracted from settled) -> free correct after split regardless
   // thời điểm gọi (lý tưởng: split ngay sau deploy, trước lệnh flash* đầu tiên).
-  const flashSettled = r2(FLASH_START + agg.delta); // freqtrade: settled = Total = start + realized, KHONG tru open
+  const flashSettled = r2(FLASH_START + agg.delta); // freqtrade: settled = Total = start + realized, do NOT subtract open
   await db.dryRunState.upsert({
     where: { id: SCOPES.flash.settled },
     create: { id: SCOPES.flash.settled, capital: flashSettled, resetAt: new Date(), note: "flash-split" },

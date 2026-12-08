@@ -91,7 +91,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "position_open", open: serialize(existing) }, { status: 409 });
   }
 
-  // SINGLE LEDGER: von = staking getWallet() - da tru stake cac lenh dang mo, da cong settled PnL
+  // SINGLE LEDGER: capital = staking getWallet() - already subtracted open-order stake, already added settled PnL
   const scope = isFlashMethod(typeof body.methodId === "string" ? body.methodId : null) ? "flash" : "main";
   const equityNow = await getWallet(scope);
   // L1 — validate stake tai MOT diem: moi nguong stake di qua clampStake

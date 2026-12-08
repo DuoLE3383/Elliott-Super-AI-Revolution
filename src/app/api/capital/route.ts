@@ -1,8 +1,8 @@
-// ─── /api/capital — nguon duy most cho Balance · PnL · ROI · Win rate ─────────
-// dry  → pool giay ABCD (DryRunState "wallet" + ledger noi bo).
-// live → Binance Futures: TAT CA so lieu fetch tu san (xem liveAccount/liveIncomeSince).
-//        Moc START (DryRunState "live"): wallet + unrealized luc bam START, luu in note (JSON).
-// POST {action:"reset-live"} → dat lai moc START.
+// ─── /api/capital — single source cho Balance · PnL · ROI · Win rate ─────────
+// dry  → paper pool ABCD (DryRunState "wallet" + internal ledger).
+// live → Binance Futures: ALL data fetched from exchange (xem liveAccount/liveIncomeSince).
+//        START baseline (DryRunState "live"): wallet + unrealized at START click, stored in note (JSON).
+// POST {action:"reset-live"} → reset START baseline.
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { buildStatsSnapshot } from "@/lib/stats";
@@ -35,11 +35,11 @@ async function dryStats(): Promise<Body> {
   const settledRow = await db.dryRunState.findUnique({ where: { id: "wallet-settled" } });
   const available = settledRow?.capital ?? start;
 
-  // 1. Tính Locked (Open Trade Value)
+  // 1. Compute Locked (Open Trade Value)
   let locked = 0;
   const models = ["autoTrade", "vulcanBook", "wyckoffBook", "liquidBook"] as const;
   for (const model of models) {
-    // CAPITAL FLASH FIX - lenh flash* thu vi flash rieng, khong phai margin main.
+    // CAPITAL FLASH FIX - flash* orders belong to separate flash wallet, not main margin.
     const rows: any[] = await (db as any)[model].findMany({ where: model === "autoTrade" ? { status: "open", OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] } : { status: "open" }, select: { stakeAmt: true } });
     for (const r of rows) {
       const s = Number(r.stakeAmt ?? 0);
@@ -48,14 +48,16 @@ async function dryStats(): Promise<Body> {
   }
   locked = Math.round(locked * 100) / 100;
 
-  // 2. Total Balance = Available + Locked
-  const equity = Math.round((available + locked) * 100) / 100;
+  // 2. Total Balance = settled (Total)
+  const total = available;
+  const free = Math.round((total - locked) * 100) / 100;
+  const equity = total; // Total already includes locked, do NOT add locked again
   
   // 3. PnL = Equity - Start
   const pnl = Math.round((equity - start) * 100) / 100;
   const roi = start > 0 ? (pnl / start) * 100 : null;
 
-  // 4. Tính winrate và PnL từng sổ từ Database
+  // 4. Compute win rate và PnL từng sổ từ Database
   let totalClosed = 0;
   let totalWins = 0;
   const books = { A: { pnl: 0, closed: 0, wins: 0 }, B: { pnl: 0, closed: 0, wins: 0 }, C: { pnl: 0, closed: 0, wins: 0 }, D: { pnl: 0, closed: 0, wins: 0 } };
@@ -70,7 +72,7 @@ async function dryStats(): Promise<Body> {
   for (const model of models) {
     const col = pnlCols[model];
     const key = bookMap[model];
-    // CAPITAL FLASH FIX - realized main khong gom realized flash.
+    // CAPITAL FLASH FIX - main realized excludes realized flash.
     const rows: any[] = await (db as any)[model].findMany({ where: model === "autoTrade" ? { status: "closed", OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] } : { status: "closed" }, select: { stakeAmt: true, [col]: true } });
     for (const r of rows) {
       const s = Number(r.stakeAmt ?? 0);

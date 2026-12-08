@@ -1,7 +1,7 @@
 // ─── /api/flash/wallet — ví FLASH riêng (scope "flash" của unified ledger) ───
-// GET  : snapshot ví flash (settled/locked/available) + thống kê lệnh methodId
+// GET  : snapshot flash wallet (settled/locked/available) + order stats methodId
 //        flash* đã đóng (closed / wins / winRate / netPnlPct).
-// POST : TÁCH ví flash khỏi dry-run chính — CHẠY 1 LẦN ngay sau deploy, idempotent:
+// POST : TÁCH flash wallet khỏi dry-run chính — CHẠY 1 LẦN ngay sau deploy, idempotent:
 //          • tạo row DryRunState "flash" (anchor 1000, note flash-start)
 //          • tạo "flash-settled" = 1000 + Σ delta lệnh flash* đã đóng − stake đang mở
 //          • rebase "wallet-settled" (main) −flashDelta → phần delta lệnh flash
