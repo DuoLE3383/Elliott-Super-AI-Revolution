@@ -22,7 +22,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db"
-import { getWallet, stake as stakeFromWallet, settle as settleToWallet } from "@/lib/staking";
+import { getBalance, getWallet, stake as stakeFromWallet, settle as settleToWallet } from "@/lib/staking";
 import { isFlashMethod } from "@/lib/unified-balance";
 import { fetchBoard24h } from "@/lib/klines-direct";
 import { isCorruptDbError, corruptDbHint } from "@/lib/db-hardening";
@@ -137,7 +137,7 @@ export async function POST(req: NextRequest) {
   // so force-open positions were silent even though the Telegram test send works.
   // Telegram failure must not fail the open: log it and still return 201.
   try {
-    const tg = await tgSendMessage(msgOpen(trade, equityNow, undefined, await getWallet(scope)), "HTML", { dedupeKey: `open:${row.id}` });
+    const tg = await tgSendMessage(msgOpen(trade, equityNow, undefined, await getBalance(scope)), "HTML", { dedupeKey: `open:${row.id}` });
     if (!tg.ok) console.error(`[autotrade] Telegram OPEN failed for ${row.symbol}: ${tg.detail ?? "unknown"}`);
   } catch (e) {
     console.error(`[autotrade] Telegram OPEN error for ${row.symbol}: ${e instanceof Error ? e.message : "unknown"}`);

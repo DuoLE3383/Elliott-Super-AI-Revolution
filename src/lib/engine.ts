@@ -110,7 +110,7 @@ import { loadScanState, saveScanState } from "./scan-state";
 import { effectiveChatId, effectiveToken, tgSendMessage } from "./telegram-store";
 import { pushAutoDigests } from "./autodigest";
 import { msgDca, msgLlmVeto, msgNear, msgOpen, msgTp1 } from "./tg-msgs";
-import { bumpSettledWallet, getLockedMargin, readUnifiedSettled, isFlashMethod } from "./unified-balance";
+import { bumpSettledWallet, getLockedMargin, getWalletSnapshot, readUnifiedSettled, isFlashMethod } from "./unified-balance";
 // TACH FLASH — flash la vi lab rieng (flashEngine tu watch); book B khong manage/flip/DCA
 // lenh flash, khong de flash chan entry, khong de flash dot cooldown/memory book B.
 import { settle as settleToWallet, getWallet, stake as stakeFromWallet } from "./staking";
@@ -1844,7 +1844,7 @@ async function settlePendings(): Promise<void> {
       v.lastCycleStatus = `${trade.symbol} ${trade.interval} ${trade.side} @ ${trade.entryPrice} — pending promoted after gate and price-touch confirmation`;
       try {
         const stNow = await readAutoState();
-        await tgSendMessage(msgOpen(trade, Number(stNow.capital ?? 0), undefined, (await readUnifiedSettled().catch(() => null))?.balance), "HTML", { dedupeKey: `open:${pend.id}` });
+        await tgSendMessage(msgOpen(trade, Number(stNow.capital ?? 0), undefined, (await getWalletSnapshot("main").then((w) => Math.round((w.settled + w.locked) * 100) / 100).catch(() => null)) ?? undefined), "HTML", { dedupeKey: `open:${pend.id}` });
       } catch (e) { console.error(`[engine] Telegram OPEN (pending promote) fail ${pend.symbol}:`, e); }
       console.log(`[engine] PENDING PROMOTE ${pend.symbol} ${pend.interval} ${pend.side} @ ${pend.entryPrice} — gate + touch pass after 5 min`);
     } else {
@@ -2411,7 +2411,7 @@ async function cycleTick(): Promise<void> {
             : "";
       const note = [baseNote, capNote].filter(Boolean).join(" · ") || undefined;
       void logTgOpen(trade.symbol, trade.side, tgSendMessage(
-        msgOpen(trade, capitalNow, note, await readUnifiedSettled().then((u) => u.balance).catch(() => undefined), { locked: Math.round((usedMargin + needMargin) * 100) / 100, available: Math.round((capitalNow - usedMargin - needMargin) * 100) / 100 }),
+        msgOpen(trade, capitalNow, note, await getWalletSnapshot("main").then((w) => Math.round((w.settled + w.locked) * 100) / 100).catch(() => undefined), { locked: Math.round((usedMargin + needMargin) * 100) / 100, available: Math.round((capitalNow - usedMargin - needMargin) * 100) / 100 }),
         "HTML",
       ));
     }
@@ -2581,7 +2581,7 @@ async function tryFlip(open: AutoTradeRow, row: ScanRow, price: number): Promise
           : "";
     const note = [baseNote, capNote].filter(Boolean).join(" · ") || undefined;
     void logTgOpen(trade.symbol, trade.side, tgSendMessage(
-      msgOpen(trade, capitalNow, note, await readUnifiedSettled().then((u) => u.balance).catch(() => undefined), { locked: Math.round((capitalNow * stakeUsed / 100) * 100) / 100, available: Math.round((capitalNow - capitalNow * stakeUsed / 100) * 100) / 100 }),
+      msgOpen(trade, capitalNow, note, await getWalletSnapshot("main").then((w) => Math.round((w.settled + w.locked) * 100) / 100).catch(() => undefined), { locked: Math.round((capitalNow * stakeUsed / 100) * 100) / 100, available: Math.round((capitalNow - capitalNow * stakeUsed / 100) * 100) / 100 }),
       "HTML",
     ));
   }
