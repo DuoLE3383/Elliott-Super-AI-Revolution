@@ -1228,10 +1228,14 @@ async function universeCore(
   report: (patch: { progress?: { done: number; total: number; current: string }; extra?: Record<string, unknown> }) => void,
 ): Promise<Record<string, unknown>> {
   const { p, v } = eng();
-  report({ progress: { done: 0, total: UNIVERSE.length, current: "" } });
+  // FIX progress: total phải bằng danh sách thực sự quét — venue-whitelist
+  // topN < UNIVERSE.length thì thanh tiến trình cũ chạy tới X/Y sai (X đạt
+  // tổng nhỏ hơn mà Y vẫn là UNIVERSE gốc → kẹt ~<100%).
+  const scanList = getScanSymbolsSync(UNIVERSE);
+  report({ progress: { done: 0, total: scanList.length, current: "" } });
   const out: UniverseRow[] = [];
   let i = 0;
-  for (const sym of getScanSymbolsSync(UNIVERSE)) {
+  for (const sym of scanList) {
     try {
       const k = await fetchKlinesDirect(sym, UNIVERSE_INTERVAL, UNIVERSE_LOOKBACK_CANDLES);
       if (k.length >= UNIVERSE_MIN_CANDLES) out.push(scorePair(sym, k));
@@ -1239,7 +1243,7 @@ async function universeCore(
       // mot pair error not can lan quet
     }
     i += 1;
-    report({ progress: { done: i, total: UNIVERSE.length, current: sym } });
+    report({ progress: { done: i, total: scanList.length, current: sym } });
   }
   if (out.length === 0) return { top: 0 };
   const top = rankUniverse(out);
