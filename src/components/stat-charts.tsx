@@ -99,11 +99,12 @@ function TableChart({ chart }: { chart: Extract<StatChart, { kind: "table" }> })
             const day = row.at(0) ?? "";
             const detailRows = isDay && chart.details ? chart.details[day] : undefined;
             const isOpen = openDay === day;
+            const isTotal = day === "Total"; // 0.6.152 — summary row, bold + top border
             return (
               <Fragment key={ri}>
-                <tr onClick={detailRows ? () => setOpenDay(isOpen ? null : day) : undefined} className={detailRows ? "cursor-pointer border-b border-zinc-900 hover:bg-zinc-900/60" : "border-b border-zinc-900"}>
+                <tr onClick={detailRows ? () => setOpenDay(isOpen ? null : day) : undefined} className={isTotal ? "border-t-2 border-zinc-600 bg-zinc-900/50 font-bold" : detailRows ? "cursor-pointer border-b border-zinc-900 hover:bg-zinc-900/60" : "border-b border-zinc-900"}>
                   {row.map((cell, ci) => (
-                    <td key={ci} className={`px-2 py-1 ${isPnlCol(ci) ? colorOf(cell) : "text-zinc-200"}`}>{ci === 0 && detailRows ? (isOpen ? "v " : "> ") : ""}{cell}</td>
+                    <td key={ci} className={`px-2 py-1 ${isPnlCol(ci) ? colorOf(cell) : isTotal ? "text-zinc-100" : "text-zinc-200"}`}>{ci === 0 && detailRows ? (isOpen ? "v " : "> ") : ""}{cell}</td>
                   ))}
                 </tr>
                 {isOpen && detailRows ? (

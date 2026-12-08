@@ -894,10 +894,39 @@ export async function buildStatsSnapshot(): Promise<StatsSnapshot> {
     // them cot Volume enter cuoi row; khoa is phan tu dau of row
     const withVol = (rows: any[][], m: Map<string, number>) =>
       rows.map((row) => [...row, Math.round(m.get(String(row[0])) ?? 0).toLocaleString("en-US")]);
-    if (byHourMap.size > 0) charts.push({ kind: "table", columns: ["Hour", "Trades", "Win rate", "Avg PNL %", "Total PNL %", "PNL $", "Volume"], rows: withVol(toTableRows(byHourMap), volMap(hourKey)), hint: "Trade history by closing hour (Asia/Ho_Chi_Minh). PNL USD equals stakeAmt times pnlPct." });
+    // TOTAL row (0.6.152) — recap at the bottom of each table: trades,
+    // PNL $ and Volume are summed; win rate / Avg PNL % / Total PNL % are
+    // recomputed on the aggregate (not an average of averages). Volume sums the
+    // same round-trip notional the per-row Volume column shows.
+    const totalRow = (m: Map<string, HistGroup>, vol: Map<string, number>): any[] => {
+      let n = 0, wins = 0, sumPnlPct = 0, sumUsd = 0, margin = 0, volSum = 0;
+      for (const g of m.values()) {
+        n += g.n;
+        wins += g.wins;
+        sumPnlPct += g.sumPnlPct;
+        sumUsd += g.sumUsd;
+        margin += g.margin;
+      }
+      for (const v of vol.values()) volSum += v;
+      const wr = n ? (wins / n) * 100 : 0;
+      const avgT = n ? sumPnlPct / n : 0;
+      const totT = margin > 0 ? (sumUsd / margin) * 100 : 0;
+      return [
+        "Total",
+        String(n),
+        `${wr.toFixed(1)}%`,
+        `${avgT >= 0 ? "+" : ""}${avgT.toFixed(2)}%`,
+        `${totT >= 0 ? "+" : ""}${totT.toFixed(2)}%`,
+        `${sumUsd >= 0 ? "+" : ""}$${sumUsd.toFixed(2)}`,
+        Math.round(volSum).toLocaleString("en-US"),
+      ];
+    };
+    const volHour = volMap(hourKey);
+    const volDay = volMap(dayKey);
+    if (byHourMap.size > 0) charts.push({ kind: "table", columns: ["Hour", "Trades", "Win rate", "Avg PNL %", "Total PNL %", "PNL $", "Volume"], rows: [...withVol(toTableRows(byHourMap), volHour), totalRow(byHourMap, volHour)], hint: "Trade history by closing hour (Asia/Ho_Chi_Minh). PNL USD equals stakeAmt times pnlPct. The Total row sums trades, PNL $ and volume across all hours." });
     const byDayDetails: Record<string, Array<Array<string>>> = {};
     for (const entry of byDayHourMap.entries()) { const day = entry.at(0) as string; const inner = entry.at(1) as Map<string, HistGroup>; byDayDetails[day] = withVol(toTableRows(inner), volByDayHour.get(day) ?? new Map()); }
-    if (byDayMap.size > 0) charts.push({ kind: "table", columns: ["Day", "Trades", "Win rate", "Avg PNL %", "Total PNL %", "PNL $", "Volume"], rows: withVol(toTableRows(byDayMap), volMap(dayKey)), details: byDayDetails, hint: "Trade history by closing day (Asia/Ho_Chi_Minh). PNL USD equals stakeAmt times pnlPct." });
+    if (byDayMap.size > 0) charts.push({ kind: "table", columns: ["Day", "Trades", "Win rate", "Avg PNL %", "Total PNL %", "PNL $", "Volume"], rows: [...withVol(toTableRows(byDayMap), volDay), totalRow(byDayMap, volDay)], details: byDayDetails, hint: "Trade history by closing day (Asia/Ho_Chi_Minh). PNL USD equals stakeAmt times pnlPct. The Total row sums trades, PNL $ and volume across all days." });
     return {
       state: (unlabeled > 0 ? "warn" : "ok") as StatState,
       note:

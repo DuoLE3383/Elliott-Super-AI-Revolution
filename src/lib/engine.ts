@@ -1794,8 +1794,22 @@ function applyAgentPreset(cfg: any): any {
   const id = (cfg?.agent || "HERCULES") as AgentId;
   if (id === "OLYMPUS") return cfg; // OLYMPUS locked — not yet map, giu cfg current
   const pr = AGENT_PRESETS[id] || AGENT_PRESETS.HERCULES;
+  // 0.6.152 — preset locks ONLY agent-identity fields (risk + gates + cooldown).
+  // The trade-management knobs (runnerSharePct/runnerTpMult/runnerTrailLock/
+  // slConfirmTicks) are applied client-side when the user SWITCHES agent
+  // (auto-panel onCfgChange({agent, ...pr})) and must stay user-overridable
+  // afterwards. Preset-last used to re-pin them on EVERY sync + boot, so
+  // "Runner bank 70%" silently reverted to the preset 50% in the engine and
+  // TP1 banked 50% (SOLUSDT 09/12) while the panel kept showing 70%.
+  const identity = {
+    riskPct: pr.riskPct,
+    minAuc: pr.minAuc,
+    minAcc: pr.minAcc,
+    minScore: pr.minScore,
+    cooldownMin: pr.cooldownMin,
+  };
   // Giu runTf user enabled/tat — preset Agent not is write de TF
-  return { ...cfg, ...pr, runTf: cfg?.runTf?.length ? cfg.runTf : [...pr.runTf] };
+  return { ...cfg, ...identity, runTf: cfg?.runTf?.length ? cfg.runTf : [...pr.runTf] };
 }
 
 export function dynLeverage(score: number, minScore: number, atrPct: number): number {
