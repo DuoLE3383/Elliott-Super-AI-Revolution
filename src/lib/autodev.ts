@@ -507,7 +507,7 @@ async function repoHygiene(repoRoot: string): Promise<boolean> {
     if (!localOnly) return false;
     console.log("[autodev] fetch origin failed - local-only, continue clean-tree check only");
   }
-  const dirty = (await git(repoRoot, ["status", "--porcelain"])).trim();
+  const dirty = (await git(repoRoot, ["status", "--porcelain", "--untracked-files=no"])).trim(); // FIX: chi check tracked, bo qua file rac untracked
   if (dirty) {
     console.warn("[autodev] working tree is dirty — refusing to modify or reset it");
     return false;
