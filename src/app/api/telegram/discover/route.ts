@@ -1,3 +1,4 @@
+export const runtime = "nodejs";
 // ─── /api/telegram/discover — find chats the bot can actually see ─────────────
 // GET  → getMe + getUpdates → every distinct chat visible to the bot, plus the
 //        currently effective chat id. Lets the UI verify the bot was really

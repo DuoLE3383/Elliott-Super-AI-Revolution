@@ -1,3 +1,4 @@
+export const runtime = "nodejs";
 // ─── /api/params — read + dat override tham so runtime (server-only) ──────────
 // GET  → catalog cac nhom tham so (gia tri hieu luc + override + meta cho UI)
 // POST { key, value } → dat override; { key, value: null } → tra ve mac dinh.

@@ -1,3 +1,4 @@
+export const runtime = "nodejs";
 // ─── /api/tune2 — "NANG CAP CAP 2": de xuat RR + Quality floor cho 3 book ──────
 // GET              → de xuat DA LUU (db/tune2-proposal.json; lan dau tu compute tu
 //                    so that of ca ba book) + gia tri in progress hieu luc of cac num.

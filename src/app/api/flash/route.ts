@@ -1,3 +1,4 @@
+export const runtime = "nodejs";
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { flashBoot, flashState, setFlashState } from "@/lib/flashEngine";

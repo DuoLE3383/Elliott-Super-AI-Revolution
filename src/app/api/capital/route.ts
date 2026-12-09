@@ -1,3 +1,4 @@
+export const runtime = "nodejs";
 // ─── /api/capital — single source cho Balance · PnL · ROI · Win rate ─────────
 // dry  → paper pool ABCD (DryRunState "wallet" + internal ledger).
 // live → Binance Futures: ALL data fetched from exchange (xem liveAccount/liveIncomeSince).

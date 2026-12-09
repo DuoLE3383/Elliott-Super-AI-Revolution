@@ -1,3 +1,4 @@
+export const runtime = "nodejs";
 // ─── /api/autotrade/push — server-side hourly / daily Telegram digests ────────
 // Thin HTTP wrapper — the boundary check + marker + send core lives in
 // src/lib/autodigest.ts so the backend engine scheduler can fire the SAME

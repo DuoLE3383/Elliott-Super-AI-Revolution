@@ -1,3 +1,4 @@
+export const runtime = "nodejs";
 // ─── /api/llm/stats-dive — LLM phan tich nguyen nhan goc above thong ke that ──
 // POST (no body) → LlmTextResult { ok, text, detail, ms, url, model, prompt }.
 // Gom StatsSnapshot (same nguon voi /api/stats — MOT nguon not the lech),

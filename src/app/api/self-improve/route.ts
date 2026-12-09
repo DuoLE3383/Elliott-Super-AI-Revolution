@@ -1,3 +1,4 @@
+export const runtime = "nodejs";
 // GET  /api/self-improve — agent status + method stats + event log
 // POST /api/self-improve { force?: true } — run one agent tick now
 import { NextRequest, NextResponse } from "next/server";

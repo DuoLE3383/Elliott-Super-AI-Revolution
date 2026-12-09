@@ -1,3 +1,4 @@
+export const runtime = "nodejs";
 import { NextResponse } from "next/server";
 import { engineSnapshot } from "@/lib/engine";
 import { confluenceTable } from "@/lib/autotrade";

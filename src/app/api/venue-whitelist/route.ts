@@ -1,3 +1,4 @@
+export const runtime = "nodejs";
 import { NextRequest, NextResponse } from "next/server";
 import { addAll, clearVenue, getStatus, parseVenue, setScanVenue, setTopN } from "@/lib/venue-whitelist";
 
