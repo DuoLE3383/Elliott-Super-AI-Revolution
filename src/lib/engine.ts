@@ -2155,7 +2155,7 @@ async function cycleTick(): Promise<void> {
     const atrNow = live?.atrPct ?? entrySl;
     // 5m SL floor: SL not is below max(1.5x ATR, 0.80%) — chong quet above TF small
     // du lev-norm / ref has is change lai. TP keo theo same he so to giu R:R.
-    if (best.interval === "5m") {
+    if (c.tpMode !== "manual" && best.interval === "5m") {
       const slFloor = Math.max(atrNow * 2.5, Math.max(0.6, 4 / tradeLev));
       if (finalSl < slFloor) {
         const k = slFloor / finalSl;
@@ -2163,7 +2163,7 @@ async function cycleTick(): Promise<void> {
         finalTp = finalTp * k;
       }
     }
-    if (finalSl < atrNow * 0.8) {
+    if (c.tpMode !== "manual" && finalSl < atrNow * 0.8) {
       console.log(`[engine] B 0.3.4 noise_block ${best.symbol} ${best.interval} — SL ${finalSl.toFixed(2)}% < 0.8x ATR ${atrNow.toFixed(2)}% -> skip`);
       v.lastCycleStatus = `Noise filter blocked ${best.symbol} — SL is below 0.8x ATR`;
       return;
@@ -2344,7 +2344,7 @@ async function cycleTick(): Promise<void> {
   adj = levAdjSlTp(entrySl, entryTp, levScale, tradeLev);
   finalSl = adj.slPct; finalTp = adj.tpPct; // bu lev when stake nho
   // Re-apply 5m floor after bu lev theo stake - floor truoc do bi write de
-  if (best.interval === "5m") {
+  if (c.tpMode !== "manual" && best.interval === "5m") {
     const slFloor2 = Math.max(atrNow * 2.5, Math.max(0.6, 4 / tradeLev));
     if (finalSl < slFloor2) {
       const k2 = slFloor2 / finalSl;
