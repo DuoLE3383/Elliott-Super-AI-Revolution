@@ -86,6 +86,15 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "symbol, interval, entryPrice required" }, { status: 400 });
   }
 
+  // BRAKE-MAIN — result-feedback brake, main book only (flash excluded).
+  // BRAKE_MODE=shadow (default) is log-only; enforce returns 429 when PAUSED.
+  {
+    const { brakeGate } = await import("@/lib/brake");
+    const bk = await brakeGate(typeof body.methodId === "string" ? body.methodId : null);
+    if (!bk.allow) return NextResponse.json({ error: "brake_paused", state: bk.state, why: bk.why }, { status: 429 });
+    if (bk.state !== "NORMAL") console.log("[brake] " + bk.mode + " " + bk.state + " " + symbol + " " + interval + " stakeMul " + bk.stakeMul + " (" + bk.why + ")");
+  }
+
   // TACH FLASH - a flash position on the same pair must not block a manual open
   const existing = await db.autoTrade.findFirst({ where: { status: { in: ["open", "pending"] }, symbol, interval, OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] } });
   if (existing) {
