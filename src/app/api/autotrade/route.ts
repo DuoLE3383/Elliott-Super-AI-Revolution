@@ -32,7 +32,8 @@ import { feeRoi } from "@/lib/autotrade";
 import { combineClosePnl } from "@/lib/trade-mgmt";
 import { autopsyClosedTrade } from "@/lib/autopsy";
 import { auditBook, repairBook, auditEntryClose } from "@/lib/audit-book";
-import { closeTradeDirect } from "@/lib/engine";
+import { closeTradeDirect, engineSnapshot } from "@/lib/engine";
+import { venueOpen, resolveVenue } from "@/lib/venue-live";
 import { clampStake } from "@/lib/params";
 import { tgSendMessage } from "@/lib/telegram-store";
 import { getMarkPrice } from "@/lib/mark-price";
@@ -152,6 +153,18 @@ export async function POST(req: NextRequest) {
   } catch (e) {
     console.error(`[autotrade] Telegram OPEN error for ${row.symbol}: ${e instanceof Error ? e.message : "unknown"}`);
   }
+  // FORCE-LIVE - mirror a panel force-open to the venue when LIVE is on.
+  // The engine mirrors cycleTick/tryFlip opens only; this route path bypassed
+  // the mirror, so LIVE mode silently traded dry-run on force entries.
+  try {
+    const snap = engineSnapshot();
+    if (snap.live?.on && !isFlashMethod(row.methodId)) {
+      const venue = resolveVenue(snap.live.venue) ?? "binance";
+      void venueOpen(venue, row.symbol, row.side === "SHORT" ? "SHORT" : "LONG", row.id, row.leverage ?? 1, row.stakePct ?? 100, `force mirror ${new Date().toISOString()}`).then((r) => {
+        if (!r.ok) console.log(`[autotrade] live mirror OPEN (force) was not executed - ${r.note}`);
+      });
+    }
+  } catch { /* mirror must never fail the open */ }
   return NextResponse.json({ trade }, { status: 201 });
 }
 
