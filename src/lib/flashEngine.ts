@@ -224,10 +224,16 @@ async function openFlash(cand: ScanRow, price: number, cool: Map<string, number>
     tpPct = finalTp;
   } catch { /* fail-open ve row levels + lev 10 */ }
   // FLASH AUTODEV - ap he so tune: sl chi rong, tp hai chieu, lev chi giam.
-  const tune = readTune();
-  slPct = Math.max(0.3, slPct * tune.sl);
-  tpPct = Math.max(slPct * 1.2, tpPct * tune.tp);
-  lev = clampLev(lev * tune.lev);
+  // FLASH-PANEL: with FLASH_TP_MODE=panel + panel tpMode=manual, user-pinned
+  // SL/TP from the panel are authority - skip tune rescale (hardGate still applies).
+  const cfgNow = engineSnapshot().cfg as any;
+  const panelManual = cfgNow?.tpMode === "manual" && pval<string>("FLASH_TP_MODE", "bookb") === "panel";
+  if (!panelManual) {
+    const tune = readTune();
+    slPct = Math.max(0.3, slPct * tune.sl);
+    tpPct = Math.max(slPct * 1.2, tpPct * tune.tp);
+    lev = clampLev(lev * tune.lev);
+  }
   const stake = clampStake(STAKE_PCT);
   const why = hardGate(slPct, tpPct, lev);
   if (why) { console.log("[flash] gate " + cand.symbol + " " + cand.interval + " " + cand.bias + ": " + why); return null; }
