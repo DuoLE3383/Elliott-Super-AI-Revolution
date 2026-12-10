@@ -1,0 +1,153 @@
+diff --git a/src/app/api/autotrade/route.ts b/src/app/api/autotrade/route.ts
+index 805ad4a..c40e314 100644
+--- a/src/app/api/autotrade/route.ts
++++ b/src/app/api/autotrade/route.ts
+@@ -86,5 +86,14 @@
+     return NextResponse.json({ error: "symbol, interval, entryPrice required" }, { status: 400 });
+   }
+ 
++  // BRAKE-MAIN — result-feedback brake, main book only (flash excluded).
++  // BRAKE_MODE=shadow (default) is log-only; enforce returns 429 when PAUSED.
++  {
++    const { brakeGate } = await import("@/lib/brake");
++    const bk = await brakeGate(typeof body.methodId === "string" ? body.methodId : null);
++    if (!bk.allow) return NextResponse.json({ error: "brake_paused", state: bk.state, why: bk.why }, { status: 429 });
++    if (bk.state !== "NORMAL") console.log("[brake] " + bk.mode + " " + bk.state + " " + symbol + " " + interval + " stakeMul " + bk.stakeMul + " (" + bk.why + ")");
++  }
++
+   // TACH FLASH - a flash position on the same pair must not block a manual open
+   const existing = await db.autoTrade.findFirst({ where: { status: { in: ["open", "pending"] }, symbol, interval, OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] } });
+diff --git a/src/lib/engine.ts b/src/lib/engine.ts
+index feee88a..ba8dfbd 100644
+--- a/src/lib/engine.ts
++++ b/src/lib/engine.ts
+@@ -2405,10 +2405,16 @@
+         `[engine] stake ${c.riskPct}% → ${stakeUsed}% (${strong ? `cap RISK_MAX_STAKE ${pval("RISK_MAX_STAKE", RISK_MAX_STAKE)}%` : `score ${best.score} < strong threshold ${c.minScore + tierExtra} — base tier ${tierMin}%`})`,
+       );
+     }
++    // BRAKE-MAIN — result-feedback brake, main book only (flash co duong rieng).
++    // BRAKE_MODE=shadow (default) chi log; enforce chan khi PAUSED, stake x0.5 khi CAUTIOUS.
++    const { brakeGate } = await import("@/lib/brake");
++    const bkMain = await brakeGate(null);
++    if (!bkMain.allow) { console.log("[brake] PAUSED block entry " + best.symbol + " " + best.interval + " (" + bkMain.why + ")"); return; }
++    if (bkMain.state !== "NORMAL") console.log("[brake] " + bkMain.mode + " " + bkMain.state + " " + best.symbol + " " + best.interval + " stakeMul " + bkMain.stakeMul);
+     // SINGLE LEDGER: tru stake THAT truoc when create - neu khong tru thi dong cong lai stake ma
+     // H2 — create fail (SQLite busy / rang buoc) then HOAN stake ngay: tien ao
+     // not boc hoi cach im lang nua.
+-    const S = await stakeFromWallet(stakeUsed); // settleOpen -> S, B giu nguyen
++    const S = await stakeFromWallet(stakeUsed * bkMain.stakeMul); // settleOpen -> S, B giu nguyen
+     let created: Awaited<ReturnType<typeof db.autoTrade.create>>;
+     try {
+       // dedupe-open: only one open position per symbol (flash excluded).
+@@ -2603,9 +2609,13 @@
+   if (stakeUsed < c.riskPct) {
+     console.log(`[engine] stake (flip) ${c.riskPct}% → ${stakeUsed}% (cap RISK_MAX_STAKE ${pval("RISK_MAX_STAKE", RISK_MAX_STAKE)}%)`);
+   }
++  // BRAKE-MAIN — flip cung la entry moi cua so chinh: chiu phanh.
++  const { brakeGate } = await import("@/lib/brake");
++  const bkFlip = await brakeGate(null);
++  if (!bkFlip.allow) { console.log("[brake] PAUSED block flip " + row.symbol + " " + row.interval + " (" + bkFlip.why + ")"); return false; }
+   // SINGLE LEDGER (flip): lenh cu da settle o buoc truoc, gio tru stake lenh moi THAT
+   // H2 — flip also hoan stake if create fail (same co che voi luong open thuong)
+-  const SFlip = await stakeFromWallet(stakeUsed); // settleOpen flip -> SFlip
++  const SFlip = await stakeFromWallet(stakeUsed * bkFlip.stakeMul); // settleOpen flip -> SFlip
+   let createdFlip: Awaited<ReturnType<typeof db.autoTrade.create>>;
+   try {
+     // dedupe-open: chi 1 lenh open moi symbol
+diff --git a/src/lib/brake.ts b/src/lib/brake.ts
+new file mode 100644
+index 0000000..868fea7
+--- /dev/null
++++ b/src/lib/brake.ts
+@@ -0,0 +1,91 @@
++// BRAKE-MAIN — result-feedback brake for the main book (methodId != flash*).
++// Reads the last N closed main trades from DB; no model, no new analytics.
++// States: NORMAL -> CAUTIOUS (enforce: stake x0.5) -> PAUSED (enforce: block).
++// PAUSED admits 1 probe entry per BRAKE_PROBE_MIN minutes so the sliding
++// window keeps updating and the brake can release itself.
++// Modes (BRAKE_MODE): off | shadow (default — log only) | enforce.
++// NOTE: the flash book has its own route and is never gated here.
++
++import { db } from "./db";
++
++const N = Number(process.env.BRAKE_N || 20);
++const WR_PAUSE = Number(process.env.BRAKE_WR || 0.45);
++const EXP_PAUSE = Number(process.env.BRAKE_EXP || 0);
++const WR_CAUT = Number(process.env.BRAKE_WR_CAUT || 0.5);
++const EXP_CAUT = Number(process.env.BRAKE_EXP_CAUT || 0.3);
++const PROBE_MS = Number(process.env.BRAKE_PROBE_MIN || 45) * 60_000;
++const LOG_MS = 5 * 60_000;
++
++type Mode = "off" | "shadow" | "enforce";
++export type BrakeState = "NORMAL" | "CAUTIOUS" | "PAUSED";
++export type BrakeVerdict = {
++  allow: boolean;
++  state: BrakeState;
++  stakeMul: number;
++  why: string;
++  mode: Mode;
++  wr: number;
++  exp: number;
++};
++
++function mode(): Mode {
++  const m = (process.env.BRAKE_MODE || "shadow").trim().toLowerCase();
++  return m === "off" || m === "enforce" ? (m as Mode) : "shadow";
++}
++
++let lastProbeAt = 0;
++let lastLogAt = 0;
++
++export async function brakeGate(methodId?: string | null): Promise<BrakeVerdict> {
++  const md = mode();
++  const meta = { mode: md, wr: NaN, exp: NaN };
++  if (md === "off" || N <= 0) {
++    return { allow: true, state: "NORMAL", stakeMul: 1, why: "off", ...meta };
++  }
++  // flash book is governed by its own gates (TTL etc.), never by this brake
++  if (methodId && String(methodId).toLowerCase().startsWith("flash")) {
++    return { allow: true, state: "NORMAL", stakeMul: 1, why: "flash-scope", ...meta };
++  }
++  try {
++    const rows = await db.autoTrade.findMany({
++      where: { status: "closed", OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] },
++      orderBy: { exitTime: "desc" },
++      take: N,
++      select: { pnlPct: true },
++    });
++    if (rows.length < N) {
++      return { allow: true, state: "NORMAL", stakeMul: 1, why: "warmup " + rows.length + "/" + N, ...meta };
++    }
++    const pnls = rows.map((r) => Number(r.pnlPct) || 0);
++    const wr = pnls.filter((x) => x > 0).length / pnls.length;
++    const exp = pnls.reduce((a, b) => a + b, 0) / pnls.length;
++    const paused = wr < WR_PAUSE || exp <= EXP_PAUSE;
++    const cautious = !paused && (wr < WR_CAUT || exp < EXP_CAUT);
++    const state: BrakeState = paused ? "PAUSED" : cautious ? "CAUTIOUS" : "NORMAL";
++    if (md === "shadow") {
++      // log-only: throttled summary so shadow mode stays visible but quiet
++      if (state !== "NORMAL") {
++        const now = Date.now();
++        if (now - lastLogAt > LOG_MS) {
++          lastLogAt = now;
++          console.log("[brake] shadow " + state + " wr " + (wr * 100).toFixed(0) + "% exp " + exp.toFixed(2) + " (N=" + pnls.length + ")");
++        }
++      }
++      return { allow: true, state, stakeMul: 1, why: "shadow", ...meta, wr, exp };
++    }
++    // enforce
++    if (paused) {
++      const now = Date.now();
++      if (now - lastProbeAt > PROBE_MS) {
++        lastProbeAt = now;
++        return { allow: true, state, stakeMul: 0.5, why: "probe", ...meta, wr, exp };
++      }
++      return { allow: false, state, stakeMul: 0, why: "wr " + (wr * 100).toFixed(0) + "% exp " + exp.toFixed(2), ...meta, wr, exp };
++    }
++    return { allow: true, state, stakeMul: cautious ? 0.5 : 1, why: cautious ? "cautious" : "ok", ...meta, wr, exp };
++  } catch (e) {
++    // fail-open: a brake error must never block trading
++    console.error("[brake] gate error (fail-open): " + (e instanceof Error ? e.message : e));
++    return { allow: true, state: "NORMAL", stakeMul: 1, why: "error", ...meta, wr: NaN, exp: NaN };
++  }
++}
