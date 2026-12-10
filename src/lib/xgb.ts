@@ -130,14 +130,18 @@ const MARGIN_STEP = 0.05; // dead-zone growth per level (× ATR)
 const MARGIN_CAP = 0.3; // dead-zone ceiling (× ATR)
 const MIN_ROWS_WITH_MARGIN = 150; // fall back to no dead-zone below this
 
-/** Nguong dead cho bias — prob in (0.44, 0.56) is "not ro", not trade.
- *  Xuat khau to confluence pooling (autotrade.ts) sinh lai bias bang DUNG
- *  cong thuc goc after when ghep phieu da khung — not has thuat toan thu hai. */
-export const BIAS_LONG_MIN = 0.5 + NOISE_BAND; // 1 nguon duy nhat: 0.5+NOISE_BAND
-export const BIAS_SHORT_MAX = 0.5 - NOISE_BAND; // 1 nguon duy nhat: 0.5-NOISE_BAND
+// BIAS-RECENTER — dead zone centered on the LABEL base rate, not 0.5.
+// Triple-barrier label (TP=2 ATR up vs SL=1 ATR down) has base P(up-first)=1/3;
+// thresholding at 0.5+-band turned the 0.33-0.44 no-edge zone into SHORT
+// (65% of all suggestions). BIAS_MID=1/3 is the EV breakeven of the 2:1 label
+// (p*2-(1-p) > 0  <=>  p > 1/3). Set BIAS_MID=0.5 in env to revert.
+export const BIAS_MID_DEF = 1 / 3;
+export const BIAS_LONG_MIN = 0.5 + NOISE_BAND; // legacy, kept for compat
+export const BIAS_SHORT_MAX = 0.5 - NOISE_BAND; // legacy, kept for compat
 export const biasFrom = (prob: number): XgbBias => {
   const band = pval("NOISE_BAND", NOISE_BAND);
-  return prob >= 0.5 + band ? "LONG" : prob <= 0.5 - band ? "SHORT" : "NEUTRAL";
+  const mid = pval("BIAS_MID", BIAS_MID_DEF);
+  return prob >= mid + band ? "LONG" : prob <= mid - band ? "SHORT" : "NEUTRAL";
 };
 
 // ─── Features ─────────────────────────────────────────────────────────────────
@@ -1057,7 +1061,7 @@ export function suggestFrom(
   return {
     bias,
     prob: probNow,
-    confidence: Math.abs(probNow - 0.5) * 2,
+    confidence: Math.min(1, Math.abs(probNow - pval("BIAS_MID", BIAS_MID_DEF)) * 2), // BIAS-RECENTER
     slPct,
     tpPct,
     atrCoef,
