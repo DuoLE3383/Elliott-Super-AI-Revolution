@@ -1,0 +1,21 @@
+diff --git a/src/app/api/autotrade/route.ts b/src/app/api/autotrade/route.ts
+index dbe321b..1cc4696 100644
+--- a/src/app/api/autotrade/route.ts
++++ b/src/app/api/autotrade/route.ts
+@@ -31,12 +31,14 @@ import { getMarkPrice } from "@/lib/mark-price";
+   // the mirror, so LIVE mode silently traded dry-run on force entries.
+   try {
+     const snap = engineSnapshot();
++    console.log(`[autotrade] FORCE-LIVE check: live.on=${snap.live?.on} venue=${snap.live?.venue} flash=${isFlashMethod(row.methodId)}`);
+     if (snap.live?.on && !isFlashMethod(row.methodId)) {
+       const venue = resolveVenue(snap.live.venue) ?? "binance";
++      console.log(`[autotrade] FORCE-LIVE firing mirror ${row.symbol} ${row.side} via ${venue}`);
+       void venueOpen(venue, row.symbol, row.side === "SHORT" ? "SHORT" : "LONG", row.id, row.leverage ?? 1, row.stakePct ?? 100, `force mirror ${new Date().toISOString()}`).then((r) => {
+         if (!r.ok) console.log(`[autotrade] live mirror OPEN (force) was not executed - ${r.note}`);
+-      });
++      }).catch((e) => console.error(`[autotrade] force mirror rejected: ${e instanceof Error ? e.message : String(e)}`));
+     }
+-  } catch { /* mirror must never fail the open */ }
++  } catch (e) { console.error(`[autotrade] FORCE-LIVE block error: ${e instanceof Error ? e.message : String(e)}`); }
+   return NextResponse.json({ trade }, { status: 201 });
+ }
