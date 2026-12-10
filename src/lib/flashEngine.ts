@@ -46,6 +46,11 @@ const MAX_OPEN = Number(process.env.FLASH_MAX_OPEN || 3);
 const FEE_PCT = 0.05;
 const COOLDOWN_MIN = 60;
 const METHOD = "flash";
+// FLASH-TTL — exit gate 4 (time-stop): lenh 1m-scalp khong duoc om qua TTL phut.
+// 0 = tat. Cap so close moi watch tick de tran luot khi co nhung lenh kiet quy.
+const TTL_MIN = Number(process.env.FLASH_TTL_MIN ?? 30);
+const TTL_MS = TTL_MIN > 0 ? TTL_MIN * 60_000 : 0;
+const TTL_MAX_PER_TICK = Number(process.env.FLASH_TTL_MAX_TICK || 5);
 // --- FLASH AUTODEV - tu tinh chinh slPct/tpPct/lev theo lich su close ---
 // Khong LLM, khong sua code: moi FLASH_TUNE_INTERVAL_MIN phut (mac dinh 120)
 // va it nhat FLASH_TUNE_MIN_NEW lenh close moi (mac dinh 10), doc cac lenh
@@ -318,32 +323,53 @@ async function flashWatch(): Promise<void> {
   watching = true;
   try {
     const open = await db.autoTrade.findMany({ where: { methodId: METHOD, status: "open" } });
+    let ttlClosed = 0;
+    // FLASH-WATCH-ISOLATE — try/catch PER-TRADE: mot lenh loi (VD crash .p trong
+    // close) chi bo qua lenh do, KHONG chet ca vong watch (truoc day mot exception
+    // giua loop lam SL/TP/trail cua tat ca lenh con lai khong bao gio chay).
     for (const t of open) {
-      const price = await lastPrice(t.symbol).catch(() => 0);
-      if (!(price > 0)) continue;
-      const move = t.side === "SHORT" ? ((t.entryPrice - price) / t.entryPrice) * 100 : ((price - t.entryPrice) / t.entryPrice) * 100;
-      const pk = Math.max(peak.get(t.id) ?? 0, move);
-      peak.set(t.id, pk);
-      const r = t.slPct;
-      if (move <= -r) {
-        peak.delete(t.id);
-        await closeTradeDirect(t.id, price, "sl", price);
-        console.log("[flash] SL " + t.symbol + " " + t.interval + " " + move.toFixed(2) + "%");
-        continue;
-      }
-      if (move >= t.tpPct) {
-        peak.delete(t.id);
-        await closeTradeDirect(t.id, price, "tp", price);
-        console.log("[flash] TP " + t.symbol + " " + t.interval + " +" + move.toFixed(2) + "%");
-        continue;
-      }
-      if (pk >= r) {
-        const stop = Math.max(0, pk - r);
-        if (move <= stop) {
+      try {
+        const price = await lastPrice(t.symbol).catch(() => 0);
+        if (!(price > 0)) continue;
+        const move = t.side === "SHORT" ? ((t.entryPrice - price) / t.entryPrice) * 100 : ((price - t.entryPrice) / t.entryPrice) * 100;
+        const pk = Math.max(peak.get(t.id) ?? 0, move);
+        peak.set(t.id, pk);
+        const r = t.slPct;
+        if (move <= -r) {
           peak.delete(t.id);
-          await closeTradeDirect(t.id, price, move > 0 ? "trail" : "sl", price);
-          console.log("[flash] EXIT " + (move > 0 ? "trail" : "sl") + " " + t.symbol + " " + t.interval + " " + move.toFixed(2) + "%");
+          await closeTradeDirect(t.id, price, "sl", price);
+          console.log("[flash] SL " + t.symbol + " " + t.interval + " " + move.toFixed(2) + "%");
+          continue;
         }
+        if (move >= t.tpPct) {
+          peak.delete(t.id);
+          await closeTradeDirect(t.id, price, "tp", price);
+          console.log("[flash] TP " + t.symbol + " " + t.interval + " +" + move.toFixed(2) + "%");
+          continue;
+        }
+        if (pk >= r) {
+          const stop = Math.max(0, pk - r);
+          if (move <= stop) {
+            peak.delete(t.id);
+            await closeTradeDirect(t.id, price, move > 0 ? "trail" : "sl", price);
+            console.log("[flash] EXIT " + (move > 0 ? "trail" : "sl") + " " + t.symbol + " " + t.interval + " " + move.toFixed(2) + "%");
+            continue;
+          }
+        }
+        // FLASH-TTL — exit gate 4: giu qua TTL phut ma chua cham SL/TP/trail thi
+        // dong theo thoi gian (thesis 1m da het hieu luc). Tat bang FLASH_TTL_MIN=0.
+        if (TTL_MS > 0 && ttlClosed < TTL_MAX_PER_TICK) {
+          const heldMs = Date.now() - +new Date(t.entryTime);
+          if (heldMs > TTL_MS) {
+            peak.delete(t.id);
+            await closeTradeDirect(t.id, price, "ttl", price);
+            ttlClosed++;
+            console.log("[flash] TTL " + t.symbol + " " + t.interval + " held " + Math.round(heldMs / 60_000) + "m " + move.toFixed(2) + "%");
+          }
+        }
+      } catch (te) {
+        console.error("[flash] watch skip " + t.symbol + " " + t.id + ": " + (te instanceof Error ? te.message : te));
+        continue;
       }
     }
   } catch (e) {
