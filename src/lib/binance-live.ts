@@ -106,6 +106,7 @@ export function roundQty(qty: number, step: number): number {
 export interface BinanceBalance {
   ok: boolean;
   balance: number | null;
+  available?: number | null; // FREQ-SIZE: free margin left on the futures wallet
   canTrade: boolean | null;
   note?: string;
 }
@@ -118,8 +119,13 @@ export async function liveBalance(): Promise<BinanceBalance> {
       const b = r.body as { code?: number; msg?: string } | null;
       return { ok: false, balance: null, canTrade: null, note: b?.msg ?? `HTTP ${r.status}` };
     }
-    const acc = r.body as { totalWalletBalance?: string; canTrade?: boolean } | null;
-    return { ok: true, balance: acc?.totalWalletBalance != null ? Number(acc.totalWalletBalance) : null, canTrade: acc?.canTrade ?? null };
+    const acc = r.body as { totalWalletBalance?: string; availableBalance?: string; canTrade?: boolean } | null;
+    return {
+      ok: true,
+      balance: acc?.totalWalletBalance != null ? Number(acc.totalWalletBalance) : null,
+      available: acc?.availableBalance != null ? Number(acc.availableBalance) : null, // FREQ-SIZE
+      canTrade: acc?.canTrade ?? null,
+    };
   } catch (e) {
     return { ok: false, balance: null, canTrade: null, note: e instanceof Error ? e.message : "error" };
   }
@@ -196,7 +202,16 @@ export async function liveOpen(symbol: string, side: "LONG" | "SHORT", dryRunTra
     if (!(price > 0)) return { ok: false, note: "live open skipped: could not read price" };
     const f = await symbolFilter(symbol);
     if (!f) return { ok: false, note: "live open skipped: symbol not on futures" };
-    const notional = (bal.balance * (stakePct / 100) * leverage);
+    // FREQ-SIZE - freqtrade-style slot sizing: collateral per trade =
+    // (available balance x tradable ratio) / remaining open slots, then
+    // notional = collateral x leverage. Compounds down as slots fill and
+    // never over-commits the wallet; stakePct is kept for signature compat.
+    const slots = Math.max(1, Number(process.env.LIVE_MAX_OPEN ?? 5) || 5);
+    const ratio = Math.min(1, Math.max(0.1, Number(process.env.LIVE_BAL_RATIO ?? 0.95) || 0.95));
+    const openNow = await db.liveBook.count({ where: { status: "open" } });
+    if (openNow >= slots) return { ok: false, note: `live open skipped: max open trades ${slots} reached (LIVE_MAX_OPEN)` };
+    const avail = bal.available ?? bal.balance ?? 0;
+    const notional = ((avail * ratio) / (slots - openNow)) * leverage;
     let qty = roundQty(notional / price, f.stepSize);
     if (qty <= 0 || qty * price < Math.max(f.minNotional, 5)) {
       return { ok: false, note: `live open skipped: notional ${notional.toFixed(2)} USDT < min ${Math.max(f.minNotional, 5)} USDT` };
