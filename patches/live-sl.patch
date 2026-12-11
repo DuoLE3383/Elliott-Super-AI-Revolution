@@ -1,14 +1,16 @@
 diff --git a/src/lib/binance-live.ts b/src/lib/binance-live.ts
-index 45ce8ef..16df220 100644
+index 255b7f1..6a499a2 100644
 --- a/src/lib/binance-live.ts
 +++ b/src/lib/binance-live.ts
-@@ -1,3 +1,4 @@
+@@ -40,5 +40,6 @@ let exchCache: ExchCache | null = null;
+ const EXCH_TTL = 12 * 60 * 60_000;
+ 
 -async function signed(method: "GET" | "POST", endpoint: string, params: Record<string, string> = {}, timeoutMs = 12_000): Promise<{ ok: boolean; status: number; body: unknown }> {
 +// LIVE-SL: DELETE allowed for cancel-all-open-orders
 +async function signed(method: "GET" | "POST" | "DELETE", endpoint: string, params: Record<string, string> = {}, timeoutMs = 12_000): Promise<{ ok: boolean; status: number; body: unknown }> {
    const eff = effectiveKeys();
    if (!eff) throw new Error("no-key");
-@@ -15,4 +16,38 @@ async function signed(method: "GET" | "POST", endpoint: string, params: Record<s
+@@ -176,4 +177,38 @@ export async function marketOrder(symbol: string, side: "BUY" | "SELL", qty: num
  }
  
 +/** LIVE-SL - place a STOP_MARKET reduceOnly protective stop (venue-side SL). */
@@ -47,7 +49,7 @@ index 45ce8ef..16df220 100644
 +
  export interface LiveMirrorResult {
    ok: boolean;
-@@ -36,4 +71,21 @@ export interface LiveMirrorResult {
+@@ -221,4 +256,21 @@ export async function liveOpen(symbol: string, side: "LONG" | "SHORT", dryRunTra
        },
      });
 +    // LIVE-SL - place a real protective stop on the venue (never fails the open).
@@ -69,10 +71,10 @@ index 45ce8ef..16df220 100644
 +    }
      console.log(`[live] OPEN ${side} ${symbol} qty ${(ord.executedQty ?? qty).toPrecision(6)} @ ${fmtPrice(fill)} orderId ${ord.orderId} balance ${bal.balance}`);
      return { ok: true, note: "opened", liveId: row.id };
-@@ -43,4 +95,6 @@ export interface LiveMirrorResult {
- }
- 
+@@ -240,4 +292,6 @@ export async function liveClose(symbol: string, side: "LONG" | "SHORT", dryRunTr
+       return { ok: false, note: `live close error: ${ord.note ?? "?"}` };
+     }
 +    // LIVE-SL - protective stop is no longer needed once the live position closed.
 +    await cancelSymbolOrders(symbol);
      const fill = ord.avgPrice ?? open.entryPrice;
-     const bal = await liveBalance();
+     const raw = side === "LONG" ? (fill - open.entryPrice) / open.entryPrice : (open.entryPrice - fill) / open.entryPrice;
