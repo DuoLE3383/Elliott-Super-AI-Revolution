@@ -39,7 +39,8 @@ interface ExchCache {
 let exchCache: ExchCache | null = null;
 const EXCH_TTL = 12 * 60 * 60_000;
 
-async function signed(method: "GET" | "POST", endpoint: string, params: Record<string, string> = {}, timeoutMs = 12_000): Promise<{ ok: boolean; status: number; body: unknown }> {
+// LIVE-SL: DELETE allowed for cancel-all-open-orders
+async function signed(method: "GET" | "POST" | "DELETE", endpoint: string, params: Record<string, string> = {}, timeoutMs = 12_000): Promise<{ ok: boolean; status: number; body: unknown }> {
   const eff = effectiveKeys();
   if (!eff) throw new Error("no-key");
   // TIME-OFFSET — server-corrected timestamp (WSL2 clock drift → Binance -1021)
@@ -181,6 +182,40 @@ export async function marketOrder(symbol: string, side: "BUY" | "SELL", qty: num
   }
 }
 
+/** LIVE-SL - place a STOP_MARKET reduceOnly protective stop (venue-side SL). */
+export async function stopMarketOrder(symbol: string, side: "BUY" | "SELL", qty: number, stopPrice: number, tick: number): Promise<MarketOrderResult> {
+  try {
+    const t = tick > 0 ? tick : 0.0001;
+    const sp = Number((Math.round(stopPrice / t) * t).toPrecision(12));
+    const params: Record<string, string> = {
+      symbol,
+      side,
+      type: "STOP_MARKET",
+      quantity: String(qty),
+      stopPrice: String(sp),
+      reduceOnly: "true",
+      workingType: "MARK_PRICE",
+      newOrderRespType: "RESULT",
+    };
+    const r = await signed("POST", "/fapi/v1/order", params);
+    const b = r.body as { orderId?: number; msg?: string } | null;
+    if (!r.ok || !b?.orderId) return { ok: false, note: b?.msg ?? `HTTP ${r.status}` };
+    return { ok: true, orderId: String(b.orderId) };
+  } catch (e) {
+    return { ok: false, note: e instanceof Error ? e.message : "error" };
+  }
+}
+
+/** LIVE-SL - cancel every resting order (the protective stop) for a symbol. */
+export async function cancelSymbolOrders(symbol: string): Promise<boolean> {
+  try {
+    const r = await signed("DELETE", "/fapi/v1/allOpenOrders", { symbol: symbol });
+    return r.ok;
+  } catch {
+    return false;
+  }
+}
+
 export interface LiveMirrorResult {
   ok: boolean;
   note: string;
@@ -235,6 +270,23 @@ export async function liveOpen(symbol: string, side: "LONG" | "SHORT", dryRunTra
         note: note ?? null,
       },
     });
+    // LIVE-SL - place a real protective stop on the venue (never fails the open).
+    try {
+      if ((process.env.LIVE_SL_ON ?? "1") !== "0") {
+        const dry = await db.autoTrade.findUnique({ where: { id: dryRunTradeId } });
+        const slPct = dry?.slPct ?? 0;
+        if (slPct > 0) {
+          const rawStop = side === "LONG" ? fill * (1 - slPct / 100) : fill * (1 + slPct / 100);
+          const sl = await stopMarketOrder(symbol, side === "LONG" ? "SELL" : "BUY", ord.executedQty ?? qty, rawStop, f.tickSize);
+          if (sl.ok) console.log(`[live] SL placed ${symbol} ${side} stop ${rawStop.toPrecision(6)} orderId ${sl.orderId}`);
+          else console.log(`[live] SL not placed ${symbol} - ${sl.note}`);
+        } else {
+          console.log(`[live] SL skipped ${symbol} - dry trade has no slPct`);
+        }
+      }
+    } catch (e) {
+      console.log(`[live] SL error ${symbol}: ${e instanceof Error ? e.message : "unknown"}`);
+    }
     console.log(`[live] OPEN ${side} ${symbol} qty ${(ord.executedQty ?? qty).toPrecision(6)} @ ${fmtPrice(fill)} orderId ${ord.orderId} balance ${bal.balance}`);
     return { ok: true, note: "opened", liveId: row.id };
   } catch (e) {
@@ -254,6 +306,8 @@ export async function liveClose(symbol: string, side: "LONG" | "SHORT", dryRunTr
       await db.liveBook.update({ where: { id: open.id }, data: { note: `close fail: ${ord.note ?? "?"} (keep open, retry next tick)` } });
       return { ok: false, note: `live close error: ${ord.note ?? "?"}` };
     }
+    // LIVE-SL - protective stop is no longer needed once the live position closed.
+    await cancelSymbolOrders(symbol);
     const fill = ord.avgPrice ?? open.entryPrice;
     const raw = side === "LONG" ? (fill - open.entryPrice) / open.entryPrice : (open.entryPrice - fill) / open.entryPrice;
     const movePct = Math.round(raw * 100 * 100) / 100;
