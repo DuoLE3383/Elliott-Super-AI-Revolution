@@ -243,21 +243,28 @@ const attemptedScanPriceCombos = new Set<string>();
 // process block bang claim UPDATE WHERE status="open" ben below.
 const closingInFlight = new Set<string>();
 
+/** ENGINE-P SAFE — doc engine state qua loadEngine() + fallback: khong bao gio
+ *  tra undefined (crash "reading 'p'" lam chet vong flashWatch/close). */
+function engP(): EnginePersisted {
+  loadEngine();
+  if (!g.__elliottEngine) g.__elliottEngine = { ...defaults(), loaded: true };
+  return g.__elliottEngine.p;
+}
 /** per-trade warned: lay/tape entry theo tradeId - khong bao gio write de lenh khac */
 function warnedOf(id: string): { tp: boolean; sl: boolean } {
-  const p = g.__elliottEngine!.p;
+  const p = engP();
   if (!p.warnedById) p.warnedById = {};
   return (p.warnedById[id] ??= { tp: false, sl: false });
 }
 /** per-trade DCA: lay/tape entry theo tradeId */
 function dcaOf(id: string, stake0 = 0, entryPrice = 0, slOrigPct = 0): { count: number; stake0: number; prices: number[]; entryOrig?: number; slOrigPct?: number } {
-  const p = g.__elliottEngine!.p;
+  const p = engP();
   if (!p.dcaById) p.dcaById = {};
   return (p.dcaById[id] ??= { count: 0, stake0, prices: entryPrice > 0 ? [entryPrice] : [], entryOrig: entryPrice, slOrigPct });
 }
 /** lenh da dong -> xoa entry per-trade de map khong ro */
 function dropTradeState(id: string): void {
-  const p = g.__elliottEngine!.p;
+  const p = engP();
   if (p.warnedById) delete p.warnedById[id];
   if (p.dcaById) delete p.dcaById[id];
   if ((p as any).trailById) delete (p as any).trailById[id];
@@ -265,7 +272,7 @@ function dropTradeState(id: string): void {
 }
 /** per-trade trail: lay/tape entry theo tradeId - migrate slot cu neu trung id */
 function trailOf(id: string, entryPrice = 0): { peak: number; act: number; dist: number; atrPct: number; lev: number; src: "atr" | "cfg"; auto: boolean } {
-  const p = g.__elliottEngine!.p as any;
+  const p = engP() as any;
   if (!p.trailById) p.trailById = {};
   if (!p.trailById[id]) {
     if (p.trail?.id === id) p.trailById[id] = { peak: p.trail.peak, act: p.trail.act, dist: p.trail.dist, atrPct: p.trail.atrPct, lev: p.trail.lev, src: p.trail.src, auto: p.trail.auto };
@@ -274,13 +281,13 @@ function trailOf(id: string, entryPrice = 0): { peak: number; act: number; dist:
   return p.trailById[id];
 }
 function slPendingGet(id: string): SlPending | null {
-  const p = g.__elliottEngine!.p as any;
+  const p = engP() as any;
   if (p.slPendingById?.[id]) return p.slPendingById[id];
   if (p.slPending?.id === id) { if (!p.slPendingById) p.slPendingById = {}; p.slPendingById[id] = p.slPending; return p.slPending; }
   return null;
 }
 function slPendingSet(id: string, v: SlPending | null): void {
-  const p = g.__elliottEngine!.p as any;
+  const p = engP() as any;
   if (!p.slPendingById) p.slPendingById = {};
   if (v) p.slPendingById[id] = v; else delete p.slPendingById[id];
 }
@@ -439,7 +446,7 @@ function persistEngine(): void {
 
 const eng = (): { p: EnginePersisted; v: EngineVolatile } => {
   loadEngine();
-  return g.__elliottEngine!;
+  return g.__elliottEngine ?? (g.__elliottEngine = { ...defaults(), loaded: true });
 };
 
 const logTgOpen = (symbol: string, side: string, p: Promise<{ ok: boolean; deduped?: boolean; detail?: string }>) =>
@@ -626,7 +633,7 @@ async function persistTrainResult(
 export async function closeTradeDirect(
   id: string,
   exitPrice: number,
-  exitKind: "tp" | "sl" | "manual" | "flip" | "trail",
+  exitKind: "tp" | "sl" | "manual" | "flip" | "trail" | "ttl",
   triggerLast?: number,
 ): Promise<AutoTradeRow | null> {
   const row = await db.autoTrade.findUnique({ where: { id } });
@@ -638,8 +645,11 @@ export async function closeTradeDirect(
   const triggerPrice = exitPrice;
   const exitLast = await exitPriceOf(row.symbol, row.interval, triggerLast).catch(() => 0); // name kept, value is now lastPrice
   // FIX entry-exit lastPrice: trail cung fill bang lastPrice that, khong fill bang stop/mark gia
-  const effExit = exitLast > 0 ? exitLast : exitPrice; // FIX entry-exit lastPrice 08/12: tat ca exit fill bang lastPrice that, khong fill bang stop/mark gia
-  if (exitLast > 0 && Math.abs(exitLast - exitPrice) > 1e-9) console.log(`[engine] exit fill: mark ${exitPrice} -> lastPrice ${exitLast} (${row.symbol} ${row.interval} ${exitKind})`);
+  // FILL LIVE: trigger + slippage 0.02%, cap 0.15% — khong fill = lastPrice tran
+  const _fill = fillLive({ side: row.side as "LONG" | "SHORT", kind: (exitKind === "tp" ? "TP" : exitKind === "trail" ? "TRAIL" : "SL") as "SL" | "TP" | "TRAIL", trigger: exitPrice, lastPrice: exitLast });
+  const effExit = _fill.fill;
+  if (_fill.slipped) console.log(`[engine] exit fill SLIPPED: trigger ${exitPrice} -> fill ${effExit} slip ${_fill.slippedPct.toFixed(3)}% (${row.symbol} ${row.interval} ${exitKind})`);
+  else console.log(`[engine] exit fill: trigger ${exitPrice} -> fill ${effExit} slip ${_fill.slippedPct.toFixed(3)}% (${row.symbol} ${row.interval} ${exitKind})`);
   exitPrice = effExit;
   const movePct =
     row.side === "SHORT" ? ((row.entryPrice - exitPrice) / row.entryPrice) * 100 : ((exitPrice - row.entryPrice) / row.entryPrice) * 100;
@@ -711,8 +721,15 @@ export async function closeTradeDirect(
   // trail/slPending per-trade cua lenh vua dong - dropTradeState ben duoi xoa
   // per-trade warned/dca cua lenh vua dong het gia tri - xoa de map khong ro
   // (chi goi SAU when DB da closed - dong fail thi state giu lai de nhip after dong tiep)
-  dropTradeState(id);
-  persistEngine();
+  // FLASH-CLOSE-ISOLATE — tail nay chay SAU khi claim close thanh cong: bat ky
+  // loi o day (state map/persist) CHI log, khong nem ra ngoai lam caller
+  // (flashWatch/cycleTick) dung ca vong va bo qua cac lenh con lai.
+  try {
+    dropTradeState(id);
+    persistEngine();
+  } catch (ce) {
+    console.error(`[engine] post-close cleanup fail ${row.symbol} ${row.interval} id=${id}: ${ce instanceof Error ? ce.message : ce}`);
+  }
   // TACH FLASH - flash ko can autopsy/bao cao (GUI LLM + tin TG per-trade).
   if (pval("AUTOPSY_ON", AUTOPSY_ON) && !isFlashMethod(updated.methodId)) {
     const { p } = eng();
@@ -720,7 +737,11 @@ export async function closeTradeDirect(
   }
   // LIVE MIRROR (0.2.97) — trade giay close → MARKET reduceOnly nguoc chieu above
   // san. Fire-and-forget, error only log: live not bao gio giet dry-run.
-  mirrorLiveClose(updated.symbol, updated.side === "SHORT" ? "SHORT" : "LONG", id, exitKind);
+  try {
+    mirrorLiveClose(updated.symbol, updated.side === "SHORT" ? "SHORT" : "LONG", id, exitKind);
+  } catch (me) {
+    console.error(`[engine] live mirror close dispatch fail id=${id}: ${me instanceof Error ? me.message : me}`);
+  }
   return serialize(updated);
   } finally {
     closingInFlight.delete(id);
@@ -886,13 +907,27 @@ async function loadTradeLessons(): Promise<Map<string, TradeLesson[]>> {
   return map;
 }
 
+
+// TOP-UNIVERSE ONLY: scan/train chỉ quét TOP theo turnover whitelist, không quét hết p.pairs.
+// opts.pairs lẻ (scan 1 pair tay) giữ nguyên, không cắt.
+function topScanPairs(pairs: readonly string[], isExplicit: boolean): string[] {
+  if (isExplicit && pairs.length <= 5) return [...pairs];
+  const top = getScanSymbolsSync(UNIVERSE);
+  const rank = new Map(top.map((s, i) => [s, i]));
+  const ranked = [...pairs].sort((a, b) => (rank.get(a) ?? 9999) - (rank.get(b) ?? 9999));
+  const TOP = 60; // = UNIVERSE_TOP trong params.ts
+  const out = ranked.slice(0, TOP);
+  if (out.length) console.log(`[engine] scan TOP ${out.length}/${pairs.length} pairs by whitelist turnover`);
+  return out.length ? out : [...pairs].slice(0, TOP);
+}
+
 async function scanCore(
   report: (patch: { progress?: { done: number; total: number; current: string }; extra?: Record<string, unknown> }) => void,
   opts?: { pairs?: string[]; intervals?: string[] },
   triggerCycle = true,
 ): Promise<Record<string, unknown>> {
   const { p, v } = eng();
-  const pairs = opts?.pairs ?? p.pairs;
+  const pairs = topScanPairs(opts?.pairs ?? p.pairs, !!opts?.pairs);
   const intervals = opts?.intervals ?? p.cfg.runTf;
   const pool = new XgbPoolNode();
   const combos = pairs.length * intervals.length;
@@ -979,8 +1014,9 @@ async function trainCore(
 ): Promise<Record<string, unknown>> {
   const { p } = eng();
   const tfs = p.cfg.runTf; // only train cac khung in progress bat
+  const trainPairs = opts.mode === "all" ? topScanPairs(p.pairs, false) : [opts.sym];
   const list =
-    opts.mode === "all" ? p.pairs.flatMap((sym) => tfs.map((itv) => ({ sym, itv }))) : [{ sym: opts.sym, itv: opts.itv }];
+    opts.mode === "all" ? trainPairs.flatMap((sym) => tfs.map((itv) => ({ sym, itv }))) : [{ sym: opts.sym, itv: opts.itv }];
   if (list.length === 0) return { saved: 0, total: 0 };
 
   const pool = new XgbPoolNode();
@@ -1236,7 +1272,9 @@ async function universeCore(
   // FIX progress: total phải bằng danh sách thực sự quét — venue-whitelist
   // topN < UNIVERSE.length thì thanh tiến trình cũ chạy tới X/Y sai (X đạt
   // tổng nhỏ hơn mà Y vẫn là UNIVERSE gốc → kẹt ~<100%).
-  const scanList = getScanSymbolsSync(UNIVERSE);
+  // TOP-UNIVERSE ONLY: getScanSymbolsSync đã cắt TOP theo s.topN (venue-whitelist.json, topN=100)
+  // bằng turnover 24h. Coin đang open được evalExit ở vòng riêng, không cần nhét vào scan.
+  const scanList: string[] = getScanSymbolsSync(UNIVERSE);
   report({ progress: { done: 0, total: scanList.length, current: "" } });
   const out: UniverseRow[] = [];
   let i = 0;
@@ -1291,6 +1329,9 @@ export function submitScan(
 }
 
 export function submitTrainAll(): { promise: Promise<Record<string, unknown>>; coalesced: boolean } {
+  // ON_OFF_GATE_ENQUEUE_TRAIN
+  const { p } = eng(); // TSCFIX-1333
+  if (!p.cfg.on) return { promise: Promise.resolve({ skipped: "off" }), coalesced: false };
   const j = enqueueJob("train", "all", (report) => trainCore(report, { mode: "all" }));
   return { promise: j.promise, coalesced: j.coalesced };
 }
@@ -1908,7 +1949,7 @@ async function cycleTick(): Promise<void> {
     const opens = (st.opens ?? (st.open ? [st.open] : [])).filter((o) => !isFlashMethod(o.methodId));
     const mainTrades = (st.trades ?? []).filter((t) => !isFlashMethod(t.methodId));
     for (const open of opens) {
-      const price = await lastPriceOf(open.symbol).catch(() => 0) || await markPriceOf(open.symbol); // FIX entry-exit lastPrice: pending priceTouched bang last
+      const price = await lastPriceOf(open.symbol).catch(() => 0); // FILL LIVE: chi lastPrice, khong fallback mark — 0 thi skip
       if (price > 0) {
         // 1.0) 0.3.3 — MOT luong cham thoat dung chung voi watcher (evalExit):
         // trailing / liq / TP1-runner / TP2 / runner-trail / SL-confirm / DCA-at-stop
@@ -2365,10 +2406,16 @@ async function cycleTick(): Promise<void> {
         `[engine] stake ${c.riskPct}% → ${stakeUsed}% (${strong ? `cap RISK_MAX_STAKE ${pval("RISK_MAX_STAKE", RISK_MAX_STAKE)}%` : `score ${best.score} < strong threshold ${c.minScore + tierExtra} — base tier ${tierMin}%`})`,
       );
     }
+    // BRAKE-MAIN — result-feedback brake, main book only (flash co duong rieng).
+    // BRAKE_MODE=shadow (default) chi log; enforce chan khi PAUSED, stake x0.5 khi CAUTIOUS.
+    const { brakeGate } = await import("@/lib/brake");
+    const bkMain = await brakeGate(null);
+    if (!bkMain.allow) { console.log("[brake] PAUSED block entry " + best.symbol + " " + best.interval + " (" + bkMain.why + ")"); return; }
+    if (bkMain.state !== "NORMAL") console.log("[brake] " + bkMain.mode + " " + bkMain.state + " " + best.symbol + " " + best.interval + " stakeMul " + bkMain.stakeMul);
     // SINGLE LEDGER: tru stake THAT truoc when create - neu khong tru thi dong cong lai stake ma
     // H2 — create fail (SQLite busy / rang buoc) then HOAN stake ngay: tien ao
     // not boc hoi cach im lang nua.
-    const S = await stakeFromWallet(stakeUsed); // settleOpen -> S, B giu nguyen
+    const S = await stakeFromWallet(stakeUsed * bkMain.stakeMul); // settleOpen -> S, B giu nguyen
     let created: Awaited<ReturnType<typeof db.autoTrade.create>>;
     try {
       // dedupe-open: only one open position per symbol (flash excluded).
@@ -2476,7 +2523,7 @@ async function requestCycleTick(force = false): Promise<void> {
 //      Telegram. Tra true = old order already xu ly xong (ke ca when not open new order).
 
 async function tryFlip(open: AutoTradeRow, row: ScanRow, price: number): Promise<boolean> {
-  const flipClose = await lastPriceOf(row.symbol).catch(() => 0) || await markPriceOf(row.symbol); // FIX entry-exit lastPrice: flip close bang last
+  const flipClose = await lastPriceOf(row.symbol).catch(() => 0); // FILL LIVE: chi lastPrice, khong fallback mark
   if (flipClose > 0) price = flipClose;
   const { p, v } = eng();
   const c = p.cfg;
@@ -2563,9 +2610,13 @@ async function tryFlip(open: AutoTradeRow, row: ScanRow, price: number): Promise
   if (stakeUsed < c.riskPct) {
     console.log(`[engine] stake (flip) ${c.riskPct}% → ${stakeUsed}% (cap RISK_MAX_STAKE ${pval("RISK_MAX_STAKE", RISK_MAX_STAKE)}%)`);
   }
+  // BRAKE-MAIN — flip cung la entry moi cua so chinh: chiu phanh.
+  const { brakeGate } = await import("@/lib/brake");
+  const bkFlip = await brakeGate(null);
+  if (!bkFlip.allow) { console.log("[brake] PAUSED block flip " + row.symbol + " " + row.interval + " (" + bkFlip.why + ")"); return false; }
   // SINGLE LEDGER (flip): lenh cu da settle o buoc truoc, gio tru stake lenh moi THAT
   // H2 — flip also hoan stake if create fail (same co che voi luong open thuong)
-  const SFlip = await stakeFromWallet(stakeUsed); // settleOpen flip -> SFlip
+  const SFlip = await stakeFromWallet(stakeUsed * bkFlip.stakeMul); // settleOpen flip -> SFlip
   let createdFlip: Awaited<ReturnType<typeof db.autoTrade.create>>;
   try {
     // dedupe-open: chi 1 lenh open moi symbol
@@ -2951,7 +3002,7 @@ async function watcherTick(): Promise<void> {
     if (opens.length === 0) return;
     // multi-position: watcher quet TUNG lenh, khong chi lenh dau
     for (const open of opens) {
-    const tickerPrice = await lastPriceOf(open.symbol).catch(() => 0) || await markPriceOf(open.symbol); // FIX entry-exit lastPrice: tickerPrice phai la last, khong phai mark
+    const tickerPrice = await lastPriceOf(open.symbol).catch(() => 0); // FILL LIVE: chi lastPrice, khong fallback mark
     // bat wick: lay low/high nen hien tai tu luong live chung (WS), fallback REST 2 nen
     // SHORT: low cham TP + cap nhat peak, high cham SL/trail. LONG nguoc lai.
     let wickLow = 0, wickHigh = 0;
@@ -3411,3 +3462,4 @@ export async function startEngineScheduler(): Promise<void> {
   }
 }
 import { isPendingExpired, priceTouched } from "@/lib/pending-entry";
+import { fillLive, pnlRoiPct } from "@/lib/fill";

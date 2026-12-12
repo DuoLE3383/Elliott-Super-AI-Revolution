@@ -45,8 +45,8 @@ export async function proxy(req: NextRequest) {
     if (!ip || ip === "127.0.0.1" || ip === "::1" || ip === "::ffff:127.0.0.1") return NextResponse.next();
   }
   if (pathname.startsWith("/api/")) {
-    // WATCHDOG-LOOPBACK — the local watchdog probes /api/engine and
-    // /api/llm/test without a session cookie. Exempt those two ONLY for
+    // WATCHDOG-LOOPBACK — the local watchdog probes /api/engine,
+    // /api/llm/test, GET /api/audit-ledger + GET /api/audit-replay (read-only loopback) without a session cookie. Exempt those two ONLY for
     // loopback hosts so the public tunnel stays fully gated (401 there).
     // FIX 09/12: loopback chỉ xét Host header là THIẾU — qua Caddy :81
     // (header_up Host {host} passthrough) kẻ ngoài chỉ cần gửi
@@ -61,7 +61,7 @@ export async function proxy(req: NextRequest) {
       req.headers.get("x-real-ip") ||
       req.headers.get("forwarded") ||
       "";
-    if (loopback && !forwarded && (pathname === "/api/engine" || pathname === "/api/llm/test")) {
+    if (loopback && !forwarded && (pathname === "/api/engine" || pathname === "/api/llm/test" || (req.method === "GET" && (pathname === "/api/audit-ledger" || pathname === "/api/audit-replay")))) {
       return NextResponse.next();
     }
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });

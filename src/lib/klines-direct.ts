@@ -367,16 +367,21 @@ async function _fallbackKlines(sym: string, interval: string, lim: number, prior
   const ttl = _cacheTtlMs(interval);
   const hit = _klineCache.get(key);
   if (hit && Date.now() - hit.at < ttl) return hit.rows;
-  const tries: Array<[string, () => Promise<Kline[] | null>]> = [
-    ["Bybit", () => fetchBybitKlines(sym, interval, lim)],
-    ["Bitget", () => fetchBitgetKlines(sym, interval, lim)],
-    ["MEXC", () => fetchMexCKlines(sym, interval, lim)],
-  ];
+  // lag-fix: non-priority chỉ Bybit 1 nguồn; priority giữ đủ 3
+  const tries: Array<[string, () => Promise<Kline[] | null>]> = priority
+    ? [
+        ["Bybit", () => fetchBybitKlines(sym, interval, lim)],
+        ["Bitget", () => fetchBitgetKlines(sym, interval, lim)],
+        ["MEXC", () => fetchMexCKlines(sym, interval, lim)],
+      ]
+    : [
+        ["Bybit", () => fetchBybitKlines(sym, interval, lim)],
+      ];
   const errs: string[] = [];
   if (!priority) await _fbAcquire();
   try {
     for (const [name, fn] of tries) {
-      for (let attempt = 0; attempt < 2; attempt++) {
+      for (let attempt = 0; attempt < (priority ? 2 : 1); attempt++) { // lag-fix
         try {
           const _ts = Date.now();
           const rows = await fn();
@@ -392,79 +397,102 @@ async function _fallbackKlines(sym: string, interval: string, lim: number, prior
           const msg = e instanceof Error ? e.message : "fail";
           errs.push(`${name}: ${msg}`);
           if (!/429|timeout|abort|fetch|HTTP 5/i.test(msg)) break;
-          await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
-        }
-      }
+      await new Promise((r) => setTimeout(r, 250));
     }
-  } finally {
-    if (!priority) _fbRelease();
   }
-  if (hit && Date.now() - hit.at < ttl * 4) {
-    console.log(`[klines] ${sym} ${interval} dung cache cu ${Math.round((Date.now() - hit.at) / 1000)}s`);
-    return hit.rows;
-  }
-  throw new Error(`binance_unreachable: fallbacks failed (${errs.join("; ")})`);
+}
+} finally {
+if (!priority) _fbRelease();
+}
+if (hit && Date.now() - hit.at < ttl * 4) {
+console.log(`[klines] ${sym} ${interval} dung cache cu ${Math.round((Date.now() - hit.at) / 1000)}s`);
+return hit.rows;
+}
+throw new Error(`binance_unreachable: fallbacks failed (${errs.join("; ")})`);
 }
 
 async function _fetchKlinesRaw(...args: Parameters<typeof fetchKlinesDirectLegacy>): Promise<Kline[]> {
-  const [symbol, interval, limit] = args as unknown as [string, string, number];
-  const lim = Math.max(60, Math.min(Number(limit) || 250, 1000));
-  const _t0 = Date.now();
-  if (!(args as unknown[])[3] && Date.now() >= _binanceBanUntil) {
-    try {
-      return await fetchKlinesDirectLegacy(...args);
-    } catch (e) {
-      const msg = String((e as { message?: string })?.message ?? e);
-      if (/invalid symbol/i.test(msg)) throw e;
-      _markBinanceBan(e);
-      _binanceBanUntil = Math.max(_binanceBanUntil, Date.now() + 30 * 60_000);
-    }
-  }
-  const _res = await _fallbackKlines(symbol, interval, lim, !!(args as unknown[])[3]);
-  console.log(`[klines-time] ${symbol} ${interval} total=${Date.now() - _t0}ms n=${_res.length}`);
-  return _res;
+const [symbol, interval, limit] = args as unknown as [string, string, number];
+const lim = Math.max(60, Math.min(Number(limit) || 250, 1000));
+const _t0 = Date.now();
+if (!(args as unknown[])[3] && Date.now() >= _binanceBanUntil) {
+try {
+  const rows = await fetchKlinesDirectLegacy(...args);
+  console.log(`[klines-time] ${symbol} ${interval} Binance ${Date.now() - _t0}ms n=${rows.length}`);
+  return rows;
+} catch (e) {
+  const msg = String((e as { message?: string })?.message ?? e);
+  if (/invalid symbol/i.test(msg)) throw e;
+  _markBinanceBan(e);
+}
+}
+const _res = await _fallbackKlines(symbol, interval, lim, !!(args as unknown[])[3]);
+console.log(`[klines-time] ${symbol} ${interval} total=${Date.now() - _t0}ms n=${_res.length}`);
+return _res;
 }
 
 function _setBanFromStatus(status: number): void {
-  const until = Date.now() + (status === 418 ? 150 * 60_000 : 10 * 60_000);
-  _binanceBanUntil = Math.max(_binanceBanUntil, until);
-  console.log(`[klines] Binance HTTP ${status}, cam toi ${new Date(_binanceBanUntil).toISOString()}`);
+const until = Date.now() + (status === 418 ? 10 * 60_000 : 2 * 60_000);
+_binanceBanUntil = Math.max(_binanceBanUntil, until);
+console.log(`[klines] Binance HTTP ${status}, cam toi ${new Date(_binanceBanUntil).toISOString()}`);
 }
 
 const _directCache = new Map<string, { at: number; rows: Kline[] }>();
 const _directInflight = new Map<string, Promise<Kline[]>>();
 let _gActive = 0;
 const _gQueue: Array<() => void> = [];
-const _GLOBAL_LIMIT = 8;
+const _GLOBAL_LIMIT = 14;
 async function _fbAcquireGlobal(): Promise<void> {
-  if (_gActive < _GLOBAL_LIMIT) { _gActive++; return; }
-  await new Promise<void>((res) => _gQueue.push(res));
-  _gActive++;
+if (_gActive < _GLOBAL_LIMIT) { _gActive++; return; }
+await new Promise<void>((res) => _gQueue.push(res));
+_gActive++;
 }
 function _fbReleaseGlobal(): void {
-  _gActive--;
-  const next = _gQueue.shift();
-  if (next) next();
+_gActive--;
+const next = _gQueue.shift();
+if (next) next();
 }
 
 export async function fetchKlinesDirect(...args: Parameters<typeof fetchKlinesDirectLegacy>): Promise<Kline[]> {
-  const [symbol, interval, limit] = args as unknown as [string, string, number];
-  const key = `DIRECT|${String(symbol).toUpperCase()}|${interval}|${Number(limit) || 0}`;
-  const ttl = _cacheTtlMs(String(interval));
-  const hit = _directCache.get(key);
-  if (hit && Date.now() - hit.at < ttl) return hit.rows;
-  if (_directInflight.has(key)) return _directInflight.get(key)!;
-  const job = (async () => {
-    await _fbAcquireGlobal();
-    try {
-      const rows = await _fetchKlinesRaw(...args);
-      _directCache.set(key, { at: Date.now(), rows });
-      return rows;
-    } finally {
-      _fbReleaseGlobal();
-      _directInflight.delete(key);
-    }
-  })();
-  _directInflight.set(key, job);
-  return job;
+const [symbol, interval, limit] = args as unknown as [string, string, number];
+const key = `DIRECT|${String(symbol).toUpperCase()}|${interval}|${Number(limit) || 0}`;
+const ttl = _cacheTtlMs(String(interval));
+const hit = _directCache.get(key);
+if (hit && Date.now() - hit.at < ttl) return hit.rows;
+if (_directInflight.has(key)) return _directInflight.get(key)!;
+const job = (async () => {
+await _fbAcquireGlobal();
+try {
+  const rows = await _fetchKlinesRaw(...args);
+  _directCache.set(key, { at: Date.now(), rows });
+  return rows;
+} finally {
+  _fbReleaseGlobal();
+  _directInflight.delete(key);
+}
+})();
+_directInflight.set(key, job);
+return job;
+}
+
+export async function fetchKlinesBatch(
+symbols: string[],
+interval: string,
+limit: number = KLINE_LIMIT,
+batchSize = 12,
+): Promise<Map<string, Kline[]>> {
+const out = new Map<string, Kline[]>();
+const unique = Array.from(new Set(symbols.map((s) => s.toUpperCase())));
+for (let i = 0; i < unique.length; i += batchSize) {
+const chunk = unique.slice(i, i + batchSize);
+const res = await Promise.allSettled(
+  chunk.map(async (sym) => ({ sym, rows: await fetchKlinesDirect(sym, interval, limit) })),
+);
+for (const r of res) {
+  if (r.status === "fulfilled" && r.value.rows.length > 0) {
+    out.set(r.value.sym, r.value.rows);
+  }
+}
+}
+return out;
 }
