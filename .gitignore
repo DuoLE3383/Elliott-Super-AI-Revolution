@@ -108,3 +108,8 @@ core.*
 *.tar.gz
 *.db.gz
 elliott-export*
+
+# patch files and Windows download markers (never commit)
+*.patch
+*:Zone.Identifier
+*Zone.Identifier
