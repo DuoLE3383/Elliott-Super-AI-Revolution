@@ -36,6 +36,7 @@ import {
   pval,
 } from "./params";
 import { agentGateTuple, agentIconOf, agentPresetOf } from "./agent-presets";
+import { hardLev, hardSlRoiCap } from "./hard-limits";
 
 // Knob live o ./params — MOT nguon config; re-export cho cho old not change path.
 // feeRoi dinh nghia o ./params tu 0.2.78 (llm.ts need chinh cong thuc that that not
@@ -160,7 +161,7 @@ export function llmTestSetup(
     acc: pick.acc,
     slPct: cfg.tpMode === "manual" ? cfg.slPct : pick.slPct,
     tpPct: cfg.tpMode === "manual" ? cfg.tpPct : pick.tpPct,
-    leverage,
+    leverage: hardLev(leverage),
     // RISK ENVELOPE — “Duyet thu” thay stake engine THUC SU will cam (after kep
     // cap RISK_MAX_STAKE), same con so prompt Risk Officer in progress duyet.
     stakePct: clampStake(cfg.riskPct),
@@ -692,7 +693,8 @@ export function levAdjSlTp(sl: number, tp: number, scale: number, lev: number): 
   // only +8.49 — payoff 0.48 is nguon chay mau chinh of LONG. Tran ROI-at-SL:
   // s × lev not exceed SL_ROI_MAX, exceed then co SL+TP same he so (R:R giu
   // nguyen, same kieu mui liq phia above). 0 = tat.
-  const roiCap = pval("SL_ROI_MAX", SL_ROI_MAX);
+  // HARD-LIMITS — SL_ROI_MAX 0/off no longer disables it; never above HARD_MAX_SL_ROI_PCT.
+  const roiCap = hardSlRoiCap(pval("SL_ROI_MAX", SL_ROI_MAX));
   if (roiCap > 0 && lev > 0 && s * lev > roiCap) {
     const k = roiCap / (s * lev);
     s *= k;

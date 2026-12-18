@@ -12,7 +12,8 @@
 // feeRoi (0.2.78) also tu ./params: prompt fee_check must dung CHINH cong thuc
 // settlement to LLM thay correct so trade will ganh — import autotrade o here will tao
 // vong (autotrade already import llm).
-import { FEE_PCT, LLM_MODEL_DEFAULT, LLM_TIMEOUT_MS, LLM_URL_DEFAULT, feeRoi, pval } from "./params";
+import { FEE_PCT, LLM_MODEL_DEFAULT, LLM_TIMEOUT_MS, LLM_URL_DEFAULT, SL_ROI_MAX, feeRoi, pval } from "./params";
+import { hardRiskVeto } from "./hard-limits";
 export { LLM_MODEL_DEFAULT, LLM_TIMEOUT_MS, LLM_URL_DEFAULT } from "./params";
 import {
   chatWithPool,
@@ -921,18 +922,16 @@ export async function llmReview(
     return { verdict: "skip", confidence: 1, reasons: [skipFor], ms: 0 };
   }
   // CODE GATE — hard position-risk + direction rules, enforce TRUOC khi goi LLM.
-  // Cung cong thuc voi setupPrompt (feeRoi/liqPct) — LLM chi veto phan mem con lai.
-  const hardRr = s.slPct > 0 ? s.tpPct / s.slPct : 0;
-  const hardLiqPct = s.leverage > 1 ? 100 / s.leverage : 100;
-  const hardLiqRatio = s.slPct > 0 ? hardLiqPct / s.slPct : 99;
-  const hardNetTp = s.tpPct * s.leverage - feeRoi(s.leverage, 2);
+  // Rules live in hard-limits.ts (hardRiskVeto): fee inversion, liq >= 2x SL,
+  // R:R >= 1, stake <= HARD_MAX_STAKE_PCT (3%), lev <= HARD_MAX_LEV (5x),
+  // ROI-at-SL <= min(SL_ROI_MAX, HARD_MAX_SL_ROI_PCT). Callers pass the FINAL
+  // SL/TP/leverage that will be executed. LLM chi veto phan mem con lai.
   const hardRegime = (s.btcRegime ?? "").toLowerCase();
-  const hard: string[] = [];
-  if (hardNetTp <= 0) hard.push(`fee inversion: net tp ROI ${hardNetTp.toFixed(2)}% <= 0 at x${s.leverage}`);
-  if (hardLiqRatio < 2) hard.push(`liquidation only ${hardLiqRatio.toFixed(2)}x beyond SL ${s.slPct.toFixed(2)}% - skip`);
-  if (hardRr < 1) hard.push(`rr 1:${hardRr.toFixed(2)} below 1:1 - skip`);
-  if (s.stakePct > 30) hard.push(`stake ${s.stakePct}% > 30% cap`);
-  if (s.leverage > 25) hard.push(`leverage x${s.leverage} > 25 cap`);
+  const hard: string[] = hardRiskVeto(
+    { slPct: s.slPct, tpPct: s.tpPct, leverage: s.leverage, stakePct: s.stakePct },
+    feeRoi(s.leverage, 2),
+    pval("SL_ROI_MAX", SL_ROI_MAX),
+  );
   if (hardRegime.includes("down") && s.side === "LONG") hard.push(`BTC regime "${s.btcRegime}" - LONG alt vetoed (code)`);
   // BTC-SHORT-VETO removed 07/12 per user request - SHORT alt cho phep ca khi BTC trend_up
   if (hard.length) {

@@ -61,6 +61,8 @@ import {
   TP_LIQ_SAFE,
   RISK_MAX_LEV,
   RISK_MAX_STAKE,
+  HARD_MAX_LEV,
+  HARD_MAX_STAKE_PCT,
   FEE_PCT,
   FLIP_PROB_MIN,
   FLIP_SCORE_EXTRA,
@@ -213,9 +215,9 @@ export const EDITABLE: ParamMeta[] = [
   { key: "FEE_PCT", group: "Flip / SL-TP", type: "number", def: FEE_PCT, min: 0, max: 0.5, step: 0.01, unit: "%/side", note: "Trading fee per side, % of notional (Binance USDT-M taker = 0.05, maker 0.02). Every settled trade subtracts a round trip: fee drag = 2 × FEE_PCT × leverage in ROI % — at ×10 that is −1.0% per trade even if price never moves. Realized ROI / net ROI / WR / equity chain are all net of fees, and the LLM Risk Officer prompt carries the same drag (fee_check + fee-net ROI at SL/TP). 0 = off (gross, pre-0.2.77)." },
   // Risk envelope (0.2.79) — same nhom position-math: hai tran this kep exposure
   // of MOT vi the (engine don vi the) bat ke Auto panel dat gi.
-  { key: "RISK_MAX_LEV", group: "Flip / SL-TP", type: "number", def: RISK_MAX_LEV, min: 0, max: 125, step: 1, int: true, unit: "×", note: "Leverage ceiling: the engine clamps its effective leverage to this at load and on every browser sync (audit 04/11 recommended ×3-5 — at ×10 a 4% adverse move is −40% ROI and round-trip taker fees eat ~1% per trade). Open positions keep the leverage they were opened with. 0 = off." },
+  { key: "RISK_MAX_LEV", group: "Flip / SL-TP", type: "number", def: RISK_MAX_LEV, min: 0, max: HARD_MAX_LEV, step: 1, int: true, unit: "×", note: "Leverage ceiling: the engine clamps its effective leverage to this at load and on every browser sync (audit 04/11 recommended ×3-5 — at ×10 a 4% adverse move is −40% ROI and round-trip taker fees eat ~1% per trade). Open positions keep the leverage they were opened with. Can only lower the code-level HARD_MAX_LEV (×5); 0 = use the hard cap." },
   { key: "RR_TP_RATIO", group: "Flip / SL-TP", type: "number", def: RR_TP_RATIO, min: 1, max: 2.5, step: 0.1, unit: ":1", note: "Book-B dyn TP = SL × this (was hardcoded 1.4 before 0.3.0). Raise = winners sized bigger vs risk (needs WR to hold); lower = take profits sooner. Tune-2 level-2 proposals write this same key." },
-  { key: "RISK_MAX_STAKE", group: "Flip / SL-TP", type: "number", def: RISK_MAX_STAKE, min: 10, max: 50, step: 0.5, unit: "%", note: "Total-stake ceiling for the single open position: entries are clamped to this share of equity, and DCA adds that would push the committed stake past the roof are rejected (averaging down at full size is martingale). Audit 04/11: stake 10% × lev 10 × dcaMax 2 ≈ 300% notional — now stake ≤ 3% by default means liquidation costs at most 3% of equity. 0 = off." },
+  { key: "RISK_MAX_STAKE", group: "Flip / SL-TP", type: "number", def: RISK_MAX_STAKE, min: 0.5, max: HARD_MAX_STAKE_PCT, step: 0.5, unit: "%", note: "Total-stake ceiling for the single open position: entries are clamped to this share of equity, and DCA adds that would push the committed stake past the roof are rejected (averaging down at full size is martingale). Audit 04/11: stake 10% × lev 10 × dcaMax 2 ≈ 300% notional — now stake ≤ 3% means liquidation costs at most 3% of equity. Can only lower the code-level HARD_MAX_STAKE_PCT (3%)." },
   // Wyckoff gate (0.2.96) — cong cau truc LONG book B, port DUNG nguong already
   // walk-forward verify above klines ngay crypto (scripts/verify-wyckoff-crypto.py):
   // gate Spring|SOS + breadth≥50 = +3.87%/58.7% vs baseline −0.14%/45.6%.

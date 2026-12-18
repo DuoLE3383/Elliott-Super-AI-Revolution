@@ -34,7 +34,8 @@ import { autopsyClosedTrade } from "@/lib/autopsy";
 import { auditBook, repairBook, auditEntryClose } from "@/lib/audit-book";
 import { closeTradeDirect, engineSnapshot } from "@/lib/engine";
 import { venueOpen, resolveVenue } from "@/lib/venue-live";
-import { clampStake } from "@/lib/params";
+import { clampLev, clampStake, pval, SL_ROI_MAX } from "@/lib/params";
+import { hardSlRoiCap } from "@/lib/hard-limits";
 import { tgSendMessage } from "@/lib/telegram-store";
 import { getMarkPrice } from "@/lib/mark-price";
 import { msgOpen } from "@/lib/tg-msgs";
@@ -108,6 +109,12 @@ export async function POST(req: NextRequest) {
   // L1 — validate stake tai MOT diem: moi nguong stake di qua clampStake
   // (envelope RISK_MAX_STAKE) thay because ba bo luat lech nhau.
   const stakePctNow = clampStake(num(body.stakePct, 1, 100, 10));
+  // HARD-LIMITS — force/manual opens obey the same ceilings as the engine:
+  // leverage <= HARD_MAX_LEV (via clampLev), SL clamped so ROI-at-SL stays
+  // within the SL ROI cap and liquidation stays >= 2x beyond the SL.
+  const levNow = clampLev(num(body.leverage, 1, 125, 5));
+  const slMaxNow = Math.min(hardSlRoiCap(pval("SL_ROI_MAX", SL_ROI_MAX)) / levNow, 100 / levNow / 2);
+  const slPctNow = Math.min(slMaxNow, num(body.slPct, 0.1, 90, 2));
   // H2 — stake TRUOC create but has HOAN: create fail (SQLite busy, rang buoc)
   // then hoan stake ngay, tien ao not boc hoi cach im lang.
   const stakeAmtNow = await stakeFromWallet(stakePctNow, scope); // mo tru stake ngay (scope flash* -> flash wallet)
@@ -120,9 +127,9 @@ export async function POST(req: NextRequest) {
       interval,
       side,
       entryPrice,
-      slPct: num(body.slPct, 0.1, 90, 2),
+      slPct: slPctNow,
       tpPct: num(body.tpPct, 0.1, 90, 3),
-      leverage: num(body.leverage, 1, 125, 10),
+      leverage: levNow,
       // P5 — fallback stakePct 10% (not 1%): body thieu stakePct (caller old)
       // before here roi ve 1% khien margin gan bang 0, chuoi von gan nhu dung yen.
       // 10% khop AUTO_DEFAULTS.riskPct=3 → hieu dung 10% and cac lua chon panel.

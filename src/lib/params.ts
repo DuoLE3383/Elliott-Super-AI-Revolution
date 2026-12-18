@@ -11,6 +11,9 @@
 // test lien quan → `npm run build` → deploy. Moi tham so has comment noi ro no
 // keo Prob/chat luong theo huong nao.
 
+import { HARD_MAX_LEV, HARD_MAX_STAKE_PCT } from "./hard-limits";
+export { HARD_MAX_LEV, HARD_MAX_STAKE_PCT, HARD_MAX_SL_ROI_PCT, hardLev, hardStake, hardSlRoiCap } from "./hard-limits";
+
 // ── 1 · BROADCAST — tin "TOP coin tiem nang" 5 phut up Telegram ─────────────
 
 /** $7M 24h quote volume — below muc this coin is sa mac, not dang dang. */
@@ -240,35 +243,46 @@ export function feeRoi(lev: number, sides = 2): number {
  *  (audit khuyen nghi ×3-5: live sot nhieu binh thuong, phi bot nang — o ×10
  *  round-trip taker an ~1% ROI/trade only to di vong). Chinh runtime nhom
  *  Flip / SL-TP above /ai. */
-export const RISK_MAX_LEV = 25; // 2% stake x25 = 50% notional = 10% x5, cho phep lev bu when stake nho
+export const RISK_MAX_LEV = HARD_MAX_LEV; // runtime cap; never above HARD_MAX_LEV (hard-limits.ts)
 /** TRAN STAKE TONG — % von toi da MOT vi the is CAM (enter trade + moi bu DCA
  *  cong don): entry is kep down tran, trade DCA lam tong exceed tran is TU CHOI
  *  (SL lam viec — bu averaging-down o stake day is martingale). 0 = tat.
  *  Mac dinh 3 (audit: stake 2-3%/trade — thanh ly MOT vi the mat toi da 3% von).
  *  Muon chay dcaMax ≥ 1 thoai mai: ha stake ve ≤ tran/2 or noi tran this. */
-export const RISK_MAX_STAKE = 50;
+export const RISK_MAX_STAKE = HARD_MAX_STAKE_PCT; // runtime cap; never above HARD_MAX_STAKE_PCT
 
-/** Leverage hieu dung = min(lev, RISK_MAX_LEV); cap 0/tat → nguyen gia tri. */
-export function clampLev(lev: number): number {
-  const cap = pval("RISK_MAX_LEV", RISK_MAX_LEV);
-  return cap > 0 && lev > cap ? cap : lev;
+/** Effective leverage cap = min(RISK_MAX_LEV, HARD_MAX_LEV). RISK_MAX_LEV 0/off
+ *  no longer disables the cap: HARD_MAX_LEV (hard-limits.ts) always applies. */
+export function levCap(): number {
+  const cap = Number(pval("RISK_MAX_LEV", RISK_MAX_LEV));
+  return Number.isFinite(cap) && cap >= 1 ? Math.min(cap, HARD_MAX_LEV) : HARD_MAX_LEV;
 }
-/** Effective stake per entry = clamp(pct, 0.5, RISK_MAX_STAKE). */
+/** Effective stake cap = min(RISK_MAX_STAKE, HARD_MAX_STAKE_PCT). */
+export function stakeCap(): number {
+  const cap = Number(pval("RISK_MAX_STAKE", RISK_MAX_STAKE));
+  return Number.isFinite(cap) && cap > 0 ? Math.min(cap, HARD_MAX_STAKE_PCT) : HARD_MAX_STAKE_PCT;
+}
+/** Leverage hieu dung = clamp(lev, 1, levCap()) — never above HARD_MAX_LEV. */
+export function clampLev(lev: number): number {
+  const n = Number(lev);
+  if (!Number.isFinite(n) || n < 1) return 1;
+  return Math.min(levCap(), n);
+}
+/** Effective stake per entry = clamp(pct, 0.5, stakeCap()) — never above HARD_MAX_STAKE_PCT. */
 export function clampStake(riskPct: number) {
-  // L1 fix — MOT diem validate stake cho ca engine/flip/route/audit-repair.
-  // Previous here kep [5,10] (phan du thiet ke 0.2.x) khien RISK_CHOICES
-  // [10,20,30,50] of panel is bop cam ve 10% mot cach im lang, con log lai
-  // do error cho "cap RISK_MAX_STAKE 50%". Envelope chuan: [0.5 .. RISK_MAX_STAKE].
-  const cap = pval("RISK_MAX_STAKE", RISK_MAX_STAKE);
-  const v = Math.max(0.5, Math.min(cap, riskPct));
+  // L1 fix — MOT diem validate stake cho ca engine/flip/route.
+  // Envelope chuan: [0.5 .. min(RISK_MAX_STAKE, HARD_MAX_STAKE_PCT)].
+  const cap = stakeCap();
+  const n = Number(riskPct);
+  const v = Number.isFinite(n) ? Math.max(Math.min(0.5, cap), Math.min(cap, n)) : Math.min(0.5, cap);
   if (v !== riskPct) console.warn(`[risk] clampStake ${riskPct}% -> ${v}% (envelope 0.5-${cap}%)`);
   return v;
 }
 /** Bu DCA has is phep not — tong stake (already cam + bu new) must nam in
- *  cap RISK_MAX_STAKE. eps chong wrong so dau phay dong when tong == tran. */
+ *  stakeCap() (<= HARD_MAX_STAKE_PCT). eps chong wrong so dau phay dong when tong == tran. */
 export function allowDcaAdd(curStake: number, addStake: number): boolean {
-  const cap = pval("RISK_MAX_STAKE", RISK_MAX_STAKE);
-  return !(cap > 0 && curStake + addStake > cap + 1e-9);
+  const cap = stakeCap();
+  return !(curStake + addStake > cap + 1e-9);
 }
 
 // ── 4c · WYCKOFF GATE (0.2.96) — cong cau truc cho trade LONG book B ───────────

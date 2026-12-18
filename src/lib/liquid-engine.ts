@@ -15,6 +15,7 @@ import { fmtPrice } from "./i18n";
 import { buildTradeHeader } from "./tg-msgs";
 import { readUnifiedSettled } from "./unified-balance";
 import { stake as stakeFromWallet, settle as settleToWallet } from "./staking";
+import { HARD_MAX_STAKE_PCT } from "./hard-limits";
 import { liquidationClampPnl } from "./liquidation";
 import { bookDOn } from "./books-flags";
 
@@ -24,7 +25,7 @@ export function liquidSymbolsFromUniverse(universe: string[]): string[] {
   return [...universe];
 }
 export const LIQUID_LEV = 3;
-export const LIQUID_STAKE_PCT = 10;
+export const LIQUID_STAKE_PCT = Math.min(10, HARD_MAX_STAKE_PCT); // HARD-LIMITS: <= 3%
 
 export type LiquidDecision =
   | { action: "SHORT"; reason: string; stopPct: number; tp1Pct: number }
@@ -105,7 +106,7 @@ export function gateLiquidForLong(d: any[], breadth: number | null, interval = "
 
 export function liquidEngineStatus() { return { ..._liquidStatus }; }
 export async function startLiquidEngine(symbols: string[]) {
-  console.log(`[liquid] engine D starting — ${symbols.length} symbol (from Universe rank) 1d, lev 3, stake 10%, SHORT distribution`);
+  console.log(`[liquid] engine D starting — ${symbols.length} symbol (from Universe rank) 1d, lev 3, stake ${LIQUID_STAKE_PCT}%, SHORT distribution`);
   if (_liquidTimer) return;
   const scanOnce = async () => {
     const list = liquidSymbolsFromUniverse(symbols);
@@ -154,7 +155,7 @@ export async function startLiquidEngine(symbols: string[]) {
               `CLOSE D - ${o.symbol} SHORT`,
               `Exit ${mark} - ${exitKind.toUpperCase()} - So D Liquid`,
               `Move ${movePct.toFixed(2)}% - ROI ${pnlPct.toFixed(2)}%`,
-              `Von S=${marginD.toFixed(2)} -> B=${capAfterD.toFixed(2)} (lev x3, stake 10%)`,
+              `Von S=${marginD.toFixed(2)} -> B=${capAfterD.toFixed(2)} (lev x3, stake ${LIQUID_STAKE_PCT}%)`,
             ].join(String.fromCharCode(10)),
             "HTML",
             { dedupeKey: `close:D:${o.id}` },
@@ -203,7 +204,7 @@ export async function startLiquidEngine(symbols: string[]) {
             if (!existing) {
               const stopPrice = entry * (1 + dec.stopPct / 100);
               const tpPrice = entry * (1 - (dec.stopPct * 1.4) / 100);
-              const { getWallet } = await import("./staking"); const equityD = await getWallet(); const S = await stakeFromWallet(10); _lastDOpenAt = Date.now(); openedThisScan++;
+              const { getWallet } = await import("./staking"); const equityD = await getWallet(); const S = await stakeFromWallet(LIQUID_STAKE_PCT); _lastDOpenAt = Date.now(); openedThisScan++;
               // H2 — create fail then hoan stake D
               try {
                 await db.liquidBook.create({ data: { symbol: sym, side: "SHORT", stakeAmt: S, trigger: ("[" + tf + "] " + dec.reason).slice(0, 80), score: 0, breadth, entryPrice: entry, status: "open", stopPrice, tpPrice } });

@@ -31,7 +31,7 @@ const setup: LlmSetup = {
   slPct: 0.5,
   tpPct: 1,
   leverage: 5,
-  stakePct: 5,
+  stakePct: 3,
   horizon: 1,
   samples: 100,
   score: 60,

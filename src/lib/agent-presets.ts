@@ -4,6 +4,8 @@
 // het lech sync. Chinh agent o here is ca panel, applyAgentPreset, hourly
 // header same so.
 
+import { HARD_MAX_STAKE_PCT } from "./hard-limits";
+
 export type AgentId = "ATHENA" | "HERCULES" | "ZEUS" | "OLYMPUS";
 
 export interface AgentPreset {
@@ -71,6 +73,12 @@ export const AGENT_PRESETS: Record<AgentId, AgentPreset> = {
     slConfirmTicks: 2,
   },
 };
+
+// HARD-LIMITS — a preset can never ask for more than HARD_MAX_STAKE_PCT per trade
+// (the literal riskPct values above are historical; engine clampStake also caps).
+for (const preset of Object.values(AGENT_PRESETS)) {
+  preset.riskPct = Math.min(preset.riskPct, HARD_MAX_STAKE_PCT);
+}
 
 export const AGENT_META: { id: AgentId; icon: string; desc: string }[] = [
   { id: "ATHENA", icon: "♻️", desc: "Safe" },

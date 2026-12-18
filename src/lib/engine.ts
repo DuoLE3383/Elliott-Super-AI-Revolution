@@ -138,6 +138,7 @@ import {
   TP_LIQ_SAFE,
   UNIVERSE_MIN_CANDLES,
   RISK_MAX_STAKE,
+  SL_ROI_MAX,
   allowDcaAdd,
   clampLev,
   clampStake,
@@ -145,6 +146,7 @@ import {
   UNIVERSE_TOP,
 } from "./params";
 import { hydrateParams } from "./params-store";
+import { HARD_MAX_LEV, hardLev, hardRiskVeto } from "./hard-limits";
 import { type TradeLesson, type XgbResult } from "./xgb";
 import {
   SL_DEEP_FRAC,
@@ -1866,13 +1868,20 @@ export function dynLeverage(score: number, minScore: number, atrPct: number): nu
   const scorePart = 5 + Math.min(15, Math.max(0, score - minScore)) * 1.0;
   const volPart = Math.max(0.33, Math.min(1, 0.6 / Math.max(0.3, atrPct)));
   const lev = Math.round(scorePart * volPart);
-  return Math.min(20, Math.max(5, lev));
+  // HARD-LIMITS — never above HARD_MAX_LEV, whatever score/ATR say.
+  return hardLev(Math.min(HARD_MAX_LEV, Math.max(1, lev)));
 }
 
-// stake nho -> lev lon bu notional: stake 10% => x1, stake 2% => x5, cap 25
+// stake nho -> lev lon bu notional — still capped at HARD_MAX_LEV (hard-limits.ts)
 function stakeCompLev(baseLev: number, stakePct: number): number {
   const comp = 10 / Math.max(1, stakePct);
-  return Math.min(25, Math.max(5, Math.round(baseLev * comp)));
+  return hardLev(Math.round(baseLev * comp));
+}
+
+/** HARD-LIMITS code gate on the FINAL executed numbers (defense in depth —
+ *  llmReview runs the same rules, this one runs even if the review path changes). */
+function hardGateFinal(sl: number, tp: number, lev: number, stake: number): string[] {
+  return hardRiskVeto({ slPct: sl, tpPct: tp, leverage: lev, stakePct: stake }, feeRoi(lev, 2), pval("SL_ROI_MAX", SL_ROI_MAX));
 }
 
 // (ledgerCapitalNow already xoa — dead code: cong thuc von duy most live in
@@ -2324,6 +2333,29 @@ async function cycleTick(): Promise<void> {
     const stakeWanted = strong ? c.riskPct : Math.min(c.riskPct, Math.max(0.5, tierMin));
     const stakeUsed = clampStake(stakeWanted);
     tradeLev = clampLev(stakeCompLev(tradeLev, stakeUsed));
+    // FINAL SL/TP for the final leverage — computed BEFORE the code gate + LLM
+    // review so both judge exactly the numbers that will be executed (previously
+    // this recompute ran after the review). tinh lai SL/TP theo lev moi.
+    levScale = c.tpMode === "manual" ? 1 : levNormScale(tradeLev);
+    adj = levAdjSlTp(entrySl, entryTp, levScale, tradeLev);
+    finalSl = adj.slPct; finalTp = adj.tpPct; // bu lev when stake nho
+    // Re-apply 5m floor after bu lev theo stake - floor truoc do bi write de
+    if (c.tpMode !== "manual" && best.interval === "5m") {
+      const slFloor2 = Math.max(atrNow * 2.5, Math.max(0.6, 4 / tradeLev));
+      if (finalSl < slFloor2) {
+        const k2 = slFloor2 / finalSl;
+        finalSl = slFloor2;
+        finalTp = finalTp * k2;
+      }
+    }
+    {
+      const hard = hardGateFinal(finalSl, finalTp, tradeLev, stakeUsed);
+      if (hard.length) {
+        console.log(`[engine] HARD-LIMITS veto ${best.symbol} ${best.interval} — ${hard.join("; ")}`);
+        v.lastCycleStatus = `${best.symbol} ${best.interval} blocked by hard risk limits: ${hard[0]}`;
+        return;
+      }
+    }
     const { verdict: lastVerdict, vetoed } = await llmGate(
       best,
       best.bias as "LONG" | "SHORT",
@@ -2380,19 +2412,7 @@ async function cycleTick(): Promise<void> {
     const usedMargin = await getLockedMargin().catch(() => 0); // real wallet: locked across ALL books, not just Book B
     // multi-position: von gioi han = tong margin, khong gioi han so lenh
     // (khoi tier/stake already doi up before LLM review — xem M3 phia above)
-  // tinh lai SL/TP theo lev moi - lev cu x5 tinh SL/TP wrong ROI-at-SL
-  levScale = c.tpMode === "manual" ? 1 : levNormScale(tradeLev);
-  adj = levAdjSlTp(entrySl, entryTp, levScale, tradeLev);
-  finalSl = adj.slPct; finalTp = adj.tpPct; // bu lev when stake nho
-  // Re-apply 5m floor after bu lev theo stake - floor truoc do bi write de
-  if (c.tpMode !== "manual" && best.interval === "5m") {
-    const slFloor2 = Math.max(atrNow * 2.5, Math.max(0.6, 4 / tradeLev));
-    if (finalSl < slFloor2) {
-      const k2 = slFloor2 / finalSl;
-      finalSl = slFloor2;
-      finalTp = finalTp * k2;
-    }
-  }
+    // (final SL/TP for tradeLev already recomputed BEFORE the code gate + LLM review)
     console.log(`[engine] lev bu stake @ stake ${stakeUsed}% -> x${tradeLev}`);
     // multi: het von thi dung - margin lenh moi = capitalNow * stakeUsed%
     const needMargin = (capitalNow * stakeUsed) / 100;
@@ -2578,13 +2598,15 @@ async function tryFlip(open: AutoTradeRow, row: ScanRow, price: number): Promise
   const tpPct = c.tpMode === "manual" ? c.tpPct : c.tpMode === "dyn" && live ? live.tpPct : row.tpPct;
   // SL/TP × LEVERAGE (0.2.72) — y het luong regular entry: scale theo lev
   // (manual skip) + mui thanh khoan, R:R giu nguyen.
-  const levScale = c.tpMode === "manual" ? 1 : levNormScale(p.leverage);
-  const adj = levAdjSlTp(slPct, tpPct, levScale, p.leverage);
+  // HARD-LIMITS — flip leverage never above HARD_MAX_LEV (p.leverage is also clamped at load/sync)
+  const flipLev = clampLev(p.leverage);
+  const levScale = c.tpMode === "manual" ? 1 : levNormScale(flipLev);
+  const adj = levAdjSlTp(slPct, tpPct, levScale, flipLev);
   let finalSl = adj.slPct;
   let finalTp = adj.tpPct;
   if (finalSl !== slPct || finalTp !== tpPct) {
     console.log(
-      `[engine] SL/TP lev-adjust (flip) @ ×${p.leverage}: ${slPct}/${tpPct}% → ${finalSl}/${finalTp}% (scale ${levScale.toFixed(2)})`,
+      `[engine] SL/TP lev-adjust (flip) @ ×${flipLev}: ${slPct}/${tpPct}% → ${finalSl}/${finalTp}% (scale ${levScale.toFixed(2)})`,
     );
   }
 
@@ -2594,7 +2616,7 @@ async function tryFlip(open: AutoTradeRow, row: ScanRow, price: number): Promise
     st.stats.closed > 0
       ? `${st.stats.wins}W/${st.stats.closed - st.stats.wins}L · win rate ${st.stats.winRate.toFixed(2)}% · net ${st.stats.netPnlPct >= 0 ? "+" : ""}${st.stats.netPnlPct.toFixed(2)}% ROI (${st.stats.closed} paper trades)`
       : undefined;
-  const { verdict: lastVerdict, vetoed } = await llmGate(row, to, finalSl, finalTp, track, { isFlip: true });
+  const { verdict: lastVerdict, vetoed } = await llmGate(row, to, finalSl, finalTp, track, { isFlip: true, tradeLev: flipLev });
   if (vetoed) {
     v.lastCycleStatus = `flip ${from}→${to} blocked - staying out, will re-check next cycle`;
     return true; // old order DA close — not om chieu old, also not open new
@@ -2607,6 +2629,14 @@ async function tryFlip(open: AutoTradeRow, row: ScanRow, price: number): Promise
   const capitalNow = (await getAllFromDB('main').catch(() => null))?.total ?? stNow.capital ?? c.capital; // SYNC-FROM-DB: Total 2243
   // RISK ENVELOPE — flip cam stake DA KEP tran nhu trade thuong (mot nguon)
   const stakeUsed = clampStake(c.riskPct);
+  {
+    const hard = hardGateFinal(finalSl, finalTp, flipLev, stakeUsed);
+    if (hard.length) {
+      console.log(`[engine] HARD-LIMITS veto flip ${row.symbol} ${row.interval} — ${hard.join("; ")}`);
+      v.lastCycleStatus = `flip ${from}→${to} blocked by hard risk limits: ${hard[0]}`;
+      return true; // old order already closed — stay out
+    }
+  }
   if (stakeUsed < c.riskPct) {
     console.log(`[engine] stake (flip) ${c.riskPct}% → ${stakeUsed}% (cap RISK_MAX_STAKE ${pval("RISK_MAX_STAKE", RISK_MAX_STAKE)}%)`);
   }
@@ -2636,14 +2666,14 @@ async function tryFlip(open: AutoTradeRow, row: ScanRow, price: number): Promise
       entryPrice: price,
       slPct: finalSl,
       tpPct: finalTp,
-      leverage: p.leverage,
+      leverage: flipLev,
       stakePct: stakeUsed,
       prob: row.prob,
       acc: row.acc,
       auc: row.auc,
       score: row.score,
       stakeAmt: SFlip,
-      methodId: methodIdOf(methodSnapshot(c, p.leverage)),
+      methodId: methodIdOf(methodSnapshot(c, flipLev)),
       // verdict LLM AT FLIP — di kem trade to autopsy doi chieu after this
       llmVerdict: lastVerdict ? lastVerdict.verdict : "unreachable",
       llmReason: lastVerdict?.reasons[0] ? lastVerdict.reasons[0].slice(0, 180) : null,
@@ -2658,7 +2688,7 @@ async function tryFlip(open: AutoTradeRow, row: ScanRow, price: number): Promise
   }
   const created = createdFlip;
   const trade = serialize(created);
-  mirrorLiveOpen(trade.symbol, trade.side === "SHORT" ? "SHORT" : "LONG", trade.id, p.leverage, stakeUsed); // MARK flip: stake ngay
+  mirrorLiveOpen(trade.symbol, trade.side === "SHORT" ? "SHORT" : "LONG", trade.id, flipLev, stakeUsed); // MARK flip: stake ngay
   v.lastCycleStatus = `${trade.symbol} ${trade.interval} ${trade.side} @ ${trade.entryPrice} (flipped from ${from})${stakeUsed < c.riskPct ? ` · stake ${stakeUsed}% (capped below ${c.riskPct}%)` : ""}`;
   warnedOf(trade.id); dcaOf(trade.id, stakeUsed, trade.entryPrice, trade.slPct);
   persistEngine();
@@ -3107,7 +3137,7 @@ export function syncEngine(input: {
   }
   // RISK ENVELOPE (0.2.79) — browser day gi also is tran RISK_MAX_LEV kep lai
   // (mot nguon voi loadEngine; 0 = tat). Vi the in progress open giu leverage luc open.
-  if (typeof input.leverage === "number" && input.leverage >= 1 && input.leverage <= 125) p.leverage = clampLev(input.leverage);
+  if (typeof input.leverage === "number" && input.leverage >= 1) p.leverage = clampLev(input.leverage);
   // 0.2.97 — co chien luoc A/C: tat only ngung open new, exit still chay
   if (input.books && typeof input.books === "object") {
     setBooksFlags(input.books);

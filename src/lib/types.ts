@@ -1,3 +1,4 @@
+import { HARD_MAX_LEV } from "./hard-limits";
 // ─── Core domain types for the UT paper-trading engine ──────────────────────
 
 export type Side = "LONG" | "SHORT";
@@ -263,7 +264,8 @@ export const JOURNAL_KLINES = 200;
 
 /** watchlist = 11 staples + top-30 universe scan + user customs → 60 cap */
 export const MAX_CUSTOM_PAIRS = 60;
-export const MAX_LEVERAGE = 125;
+/** UI leverage input ceiling = code-level HARD_MAX_LEV (see lib/hard-limits.ts). */
+export const MAX_LEVERAGE = HARD_MAX_LEV;
 
 /** Binance 24hr ticker snapshot (from /api/ticker). */
 export interface Ticker {

@@ -20,6 +20,7 @@ import { fmtPrice } from "./i18n";
 import { buildTradeHeader } from "./tg-msgs";
 import { readUnifiedSettled } from "./unified-balance";
 import { stake as stakeFromWallet, settle as settleToWallet, getWallet } from "./staking";
+import { HARD_MAX_STAKE_PCT, hardLev } from "./hard-limits";
 import { liquidationClampPnl } from "./liquidation";
 import { fetchKlinesDirect } from "./klines-direct";
 import { feeRoi, pval, VUL_ATR_STOP_MULT, VUL_VOL_FACTOR } from "./params";
@@ -38,8 +39,8 @@ import {
 export function vulcanSymbolsFromUniverse(universe: string[], topN = 5): string[] {
   return universe.slice(0, topN);
 }
-export const VULCAN_STAKE_PCT = 10; // each trade dung 10% equity book A
-export const VULCAN_LEV = VULCAN_DEFAULTS.leverage; // 5 — correct chien luoc goc
+export const VULCAN_STAKE_PCT = Math.min(10, HARD_MAX_STAKE_PCT); // HARD-LIMITS: <= 3% equity book A
+export const VULCAN_LEV = hardLev(VULCAN_DEFAULTS.leverage); // 5 — correct chien luoc goc, <= HARD_MAX_LEV
 
 /** 0.3.0 — tham so book A read runtime (tune-2 "nang cap cap 2"): correct 2 num RR
  *  (atrStopMult — do rong stop) + quality floor (volFactor — san dong tien);

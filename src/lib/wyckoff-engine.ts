@@ -32,6 +32,7 @@ import { fmtPrice } from "./i18n";
 import { buildTradeHeader } from "./tg-msgs";
 import { readUnifiedSettled } from "./unified-balance";
 import { stake as stakeFromWallet, settle as settleToWallet } from "./staking";
+import { hardStake } from "./hard-limits";
 import { liquidationClampPnl } from "./liquidation";
 import { fetchKlinesDirect } from "./klines-direct";
 import { feeRoi, pval } from "./params";
@@ -694,7 +695,7 @@ async function wyckoffTick(): Promise<void> {
   candidates.sort((a, b) => norm(b.trig) - norm(a.trig));
   const pick = candidates[0];
   const d = dailies.get(pick.sym + ":" + pick.tf)!;
-  const head = await wyckoffChainHead();      const S = await stakeFromWallet(pval("WYC_STAKE_PCT", WYC_STAKE_PCT)); // SINGLE LEDGER: mo tru stake
+  const head = await wyckoffChainHead();      const S = await stakeFromWallet(hardStake(pval("WYC_STAKE_PCT", WYC_STAKE_PCT))); // SINGLE LEDGER: mo tru stake
   // H2 — create fail then hoan stake; created tao in try ben below
 
   const entry = d[d.length - 1].c;

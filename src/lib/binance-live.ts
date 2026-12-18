@@ -20,6 +20,7 @@ import { fetchKlinesDirect } from "./klines-direct";
 import { fmtPrice } from "./i18n";
 import { binanceNow } from "./binance-time";
 import { assertLiveOrders } from "./live-orders-guard";
+import { hardLev, hardStake, liveCollateral } from "./hard-limits";
 
 const TRADE_HOST = (): string => {
   const raw = (process.env.BINANCE_TRADE_HOST ?? "").trim().replace(/\/+$/, "");
@@ -138,7 +139,7 @@ export async function liveBalance(): Promise<BinanceBalance> {
  *  current has above san. */
 async function ensureLeverage(symbol: string, leverage: number): Promise<void> {
   try {
-    await signed("POST", "/fapi/v1/leverage", { symbol, leverage: String(Math.max(1, Math.min(125, Math.round(leverage)))) });
+    await signed("POST", "/fapi/v1/leverage", { symbol, leverage: String(Math.max(1, Math.floor(hardLev(leverage)))) });
   } catch {
     /* ignore */
   }
@@ -228,6 +229,10 @@ export interface LiveMirrorResult {
  *  notional = balance × stakePct% × leverage; qty floor theo stepSize;
  *  minNotional not reach → skip trade (write note). */
 export async function liveOpen(symbol: string, side: "LONG" | "SHORT", dryRunTradeId: string, leverage: number, stakePct: number, note?: string): Promise<LiveMirrorResult> {
+  // HARD-LIMITS — integer leverage <= HARD_MAX_LEV (venue takes integers; floor
+  // so the cap can never round up), stake <= HARD_MAX_STAKE_PCT of capital.
+  leverage = Math.max(1, Math.floor(hardLev(leverage)));
+  stakePct = hardStake(stakePct);
   try {
     const bal = await liveBalance();
     if (!bal.ok || !bal.balance || bal.balance <= 0) {
@@ -242,13 +247,15 @@ export async function liveOpen(symbol: string, side: "LONG" | "SHORT", dryRunTra
     // FREQ-SIZE - freqtrade-style slot sizing: collateral per trade =
     // (available balance x tradable ratio) / remaining open slots, then
     // notional = collateral x leverage. Compounds down as slots fill and
-    // never over-commits the wallet; stakePct is kept for signature compat.
+    // never over-commits the wallet. HARD-LIMITS: collateral is also capped at
+    // min(stakePct, HARD_MAX_STAKE_PCT)% of the wallet balance (capital).
     const slots = Math.max(1, Number(process.env.LIVE_MAX_OPEN ?? 5) || 5);
     const ratio = Math.min(1, Math.max(0.1, Number(process.env.LIVE_BAL_RATIO ?? 0.95) || 0.95));
     const openNow = await db.liveBook.count({ where: { status: "open" } });
     if (openNow >= slots) return { ok: false, note: `live open skipped: max open trades ${slots} reached (LIVE_MAX_OPEN)` };
     const avail = bal.available ?? bal.balance ?? 0;
-    const notional = ((avail * ratio) / (slots - openNow)) * leverage;
+    const collateral = liveCollateral({ available: avail, balance: bal.balance, ratio, slotsLeft: slots - openNow, stakePct });
+    const notional = collateral * leverage;
     let qty = roundQty(notional / price, f.stepSize);
     if (qty <= 0 || qty * price < Math.max(f.minNotional, 5)) {
       return { ok: false, note: `live open skipped: notional ${notional.toFixed(2)} USDT < min ${Math.max(f.minNotional, 5)} USDT` };

@@ -11,6 +11,7 @@ import { fetchKlinesDirect } from "./klines-direct";
 import { fmtPrice } from "./i18n";
 import { liveBalance, liveClose, liveOpen } from "./binance-live";
 import { getVenue, isVenueId, type VenueId } from "./exchanges";
+import { hardLev, hardStake } from "./hard-limits";
 
 export type LiveVenue = "binance" | VenueId;
 
@@ -32,6 +33,11 @@ export interface VenueMirrorResult {
  *  (floored by the lot step); OKX/MEXC adapters convert base qty → contracts
  *  internally, so the raw coin qty is passed through. */
 export async function venueOpen(venue: LiveVenue, symbol: string, side: "LONG" | "SHORT", dryRunTradeId: string, leverage: number, stakePct: number, note?: string): Promise<VenueMirrorResult> {
+  // HARD-LIMITS — every venue order is capped at HARD_MAX_LEV and HARD_MAX_STAKE_PCT
+  // of capital, whatever the caller (engine / force-open route / books) passes in.
+  leverage = hardLev(leverage);
+  stakePct = hardStake(stakePct);
+  if (!(stakePct > 0)) return { ok: false, note: "live open skipped: stake 0% after hard limits" };
   if (venue === "binance") return liveOpen(symbol, side, dryRunTradeId, leverage, stakePct, note);
   try {
     const ad = getVenue(venue);

@@ -18,9 +18,17 @@
 //
 // Thuan (not IO) — API route read DB roi truyen enter; test chay truc tiep.
 
-import { feeRoi, clampStake } from "./params";
+import { feeRoi, pval, RISK_MAX_STAKE } from "./params";
 import { fetchKlinesDirect } from "./klines-direct";
 import { combineClosePnl } from "./trade-mgmt";
+
+/** Historical stake envelope for AUDIT ONLY: [0.5 .. max(50, RISK_MAX_STAKE)] (pre-hard-limit). Deliberately
+ *  NOT the live clampStake (which is capped by HARD_MAX_STAKE_PCT): trades opened
+ *  before the 3% hard limit must not be flagged/rewritten by an audit repair. */
+function clampStake(riskPct: number): number {
+  const cap = Math.max(50, Number(pval("RISK_MAX_STAKE", RISK_MAX_STAKE)) || 0);
+  return Math.max(0.5, Math.min(cap, riskPct));
+}
 
 // ─── Kieu dau enter — struct toi thieu, an khop voi AutoTradeRow ────────────────
 

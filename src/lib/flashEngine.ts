@@ -24,7 +24,8 @@ import path from "node:path";
 import { db } from "./db";
 import { closeTradeDirect } from "./engine";
 import { venueListed } from "./venue-universe";
-import { clampLev, clampStake, pval, RR_TP_RATIO } from "./params";
+import { clampLev, clampStake, feeRoi, pval, RR_TP_RATIO, SL_ROI_MAX } from "./params";
+import { hardLev, hardRiskVeto } from "./hard-limits";
 import { getWallet } from "./staking";
 import { loadScanState } from "./scan-state";
 import type { ScanRow } from "./autotrade";
@@ -234,9 +235,14 @@ async function openFlash(cand: ScanRow, price: number, cool: Map<string, number>
     tpPct = Math.max(slPct * 1.2, tpPct * tune.tp);
     lev = clampLev(lev * tune.lev);
   }
+  // HARD-LIMITS — final leverage/stake can never exceed HARD_MAX_LEV / HARD_MAX_STAKE_PCT
+  // (whatever floor, env FLASH_STAKE or tune factor was applied above).
+  lev = hardLev(lev);
   const stake = clampStake(STAKE_PCT);
   const why = hardGate(slPct, tpPct, lev);
   if (why) { console.log("[flash] gate " + cand.symbol + " " + cand.interval + " " + cand.bias + ": " + why); return null; }
+  const hardWhy = hardRiskVeto({ slPct, tpPct, leverage: lev, stakePct: stake }, feeRoi(lev, 2), pval("SL_ROI_MAX", SL_ROI_MAX));
+  if (hardWhy.length) { console.log("[flash] HARD-LIMITS veto " + cand.symbol + " " + cand.interval + " " + cand.bias + ": " + hardWhy.join("; ")); return null; }
   const eq = await equity();
   const created = await db.autoTrade.create({ data: {
     id: "flash-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8),
