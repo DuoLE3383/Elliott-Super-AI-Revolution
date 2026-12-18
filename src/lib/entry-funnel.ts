@@ -98,3 +98,13 @@ export function leverageAtrPct(liveAtrPct?: number | null, measuredAtrPct?: numb
   }
   return null;
 }
+
+/** Floors a pending entry must still meet when it settles: the stricter of the
+ *  owner's cfg floors and the effective (DQF) floors — never looser than either. */
+export function pendingSettleFloors(
+  cfg: { minScore?: number; minAuc?: number; minAcc?: number },
+  eff: { minScore?: number; minAuc?: number; minAcc?: number },
+): { minScore: number; minAuc: number; minAcc: number } {
+  const hi = (a?: number, b?: number) => Math.max(Number.isFinite(a) ? Number(a) : 0, Number.isFinite(b) ? Number(b) : 0);
+  return { minScore: hi(cfg.minScore, eff.minScore), minAuc: hi(cfg.minAuc, eff.minAuc), minAcc: hi(cfg.minAcc, eff.minAcc) };
+}

@@ -118,6 +118,9 @@ const FINAL = new Set(["FILLED", "CANCELED", "EXPIRED", "EXPIRED_IN_MATCH", "REJ
 let offset = null, ORDERS_OK = false; // ORDERS_OK: chi bat trong luc thuc thi lenh that; moi POST/DELETE co khoa deu kiem tra
 async function signed(method, path, params = {}) {
   if (method !== "GET" && (!ORDERS_OK || has("check"))) throw new Error(`chan ${method} ${path}: khong o che do dat lenh`);
+  // Khoa chung voi app (src/lib/live-orders-guard.ts): moi POST/DELETE bi chan neu env LIVE_ORDERS khac "1",
+  // ke ca --close-all. Cron khong nap .env, nen muon dat lenh that phai them LIVE_ORDERS=1 vao dong cron.
+  if (method !== "GET" && process.env.LIVE_ORDERS !== "1") throw new Error(`chan ${method} ${path}: khoa LIVE_ORDERS dang tat (dat LIVE_ORDERS=1 de cho phep lenh that)`);
   const k = keys(); if (!k) throw new Error("chua cau hinh khoa API Binance");
   if (offset === null) { const t0 = Date.now(), t = (await pub("/fapi/v1/time")).serverTime; offset = t - Math.round((t0 + Date.now()) / 2); }
   const usp = new URLSearchParams({ ...params, timestamp: String(Date.now() + offset), recvWindow: "10000" });

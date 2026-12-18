@@ -6,7 +6,7 @@
 //  B5 EV gate judges the executed (manual) SL/TP
 //  B6 leverage ATR input never falls back to SL%
 // Run: npx -y tsx tests/entry-gates.test.mts
-import { applyLongEntryPenalties, leverageAtrPct, ScanGateSkip } from "../src/lib/entry-funnel";
+import { applyLongEntryPenalties, leverageAtrPct, pendingSettleFloors, ScanGateSkip } from "../src/lib/entry-funnel";
 import { bestTradeableAvoid, type ScanRow } from "../src/lib/autotrade";
 import { dqfDecide } from "../src/lib/dqf";
 
@@ -121,6 +121,16 @@ function row(over: Partial<ScanRow>): ScanRow {
   check("B6 measured ATR used when no live ATR (manual mode)", leverageAtrPct(null, 2.6) === 2.6);
   check("B6 no ATR known → null (caller uses lowest leverage)", leverageAtrPct(undefined, null) === null);
   check("B6 non-positive / NaN ATR ignored", leverageAtrPct(0, Number.NaN) === null);
+}
+
+// ── pending settle floors: max(cfg, DQF) — never looser than either ─────────
+{
+  const a = pendingSettleFloors({ minScore: 60, minAuc: 0.74, minAcc: 72 }, { minScore: 85, minAuc: 0.75, minAcc: 85 });
+  check("pending settle uses DQF when stricter", a.minScore === 85 && a.minAuc === 0.75 && a.minAcc === 85);
+  const b = pendingSettleFloors({ minScore: 60, minAuc: 0.74, minAcc: 72 }, { minScore: 50, minAuc: 0.6, minAcc: 55 });
+  check("pending settle keeps cfg when DQF is looser", b.minScore === 60 && b.minAuc === 0.74 && b.minAcc === 72);
+  const c2 = pendingSettleFloors({ minScore: 70 }, {});
+  check("pending settle tolerates missing fields", c2.minScore === 70 && c2.minAuc === 0 && c2.minAcc === 0);
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

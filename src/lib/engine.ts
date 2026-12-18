@@ -166,7 +166,7 @@ import {
   type SlPending,
 } from "./trade-mgmt";
 import { AGENT_PRESETS, type AgentId } from "./agent-presets";
-import { applyLongEntryPenalties, entryPriceDecision, leverageAtrPct, ScanGateSkip, slParamForEntry } from "./entry-funnel";
+import { applyLongEntryPenalties, entryPriceDecision, leverageAtrPct, pendingSettleFloors, ScanGateSkip, slParamForEntry } from "./entry-funnel";
 import { createCycleCoordinator } from "./cycle-coordinator";
 import { liquidationClampPnl } from "./liquidation";
 import { holdEngineLease } from "./engine-lease";
@@ -1905,10 +1905,12 @@ async function settlePendings(): Promise<void> {
     try { live = await closePriceOf(pend.symbol, pend.interval); } catch { live = 0; }
     if (!live) live = pend.entryPrice;
     const fresh = (v.scan?.rows ?? []).find((r: any) => r.symbol === pend.symbol && r.interval === pend.interval);
+    // Same floors as a fresh entry: the stricter of the owner's cfg floors and the effective DQF floors.
+    const pf = pendingSettleFloors(c, dqfEffectiveSync({ minScore: c.minScore, minAuc: c.minAuc, minAcc: c.minAcc }));
     const gatePass = !!fresh && fresh.bias === (pend.side === "SHORT" ? "SHORT" : "LONG")
-      && (fresh.score ?? 0) >= (c.minScore ?? 0)
-      && (fresh.auc ?? 1) >= ((c as any).minAuc ?? 0)
-      && (fresh.acc ?? 100) >= ((c as any).minAcc ?? 0);
+      && (fresh.score ?? 0) >= pf.minScore
+      && (fresh.auc ?? 1) >= pf.minAuc
+      && (fresh.acc ?? 100) >= pf.minAcc;
     const touched = priceTouched(pend.entryPrice, live);
     if (gatePass && touched) {
       const updated = await db.autoTrade.update({ where: { id: pend.id }, data: { status: "open", entryTime: now } });
