@@ -3,7 +3,17 @@
 // Run: npx -y tsx tests/autodev.test.mts
 import {
   applyEdits,
+  assertNoSensitivePaths,
+  AutodevDeniedError,
+  autodevBranchName,
   autodevStatus,
+  githubCompareUrl,
+  isAutodevBranch,
+  normalizeRepoPath,
+  openPullRequest,
+  parseGithubRepo,
+  proposeViaPullRequest,
+  sensitivePathReason,
   bugSigOf,
   bugTitleOf,
   extractJsonObject,
@@ -111,6 +121,108 @@ check("applyEdits returns touched", applied, ["src/a.ts"]);
 check("applyEdits writes file", readFileSync(join(tmp2, "src", "a.ts"), "utf8"), "const a = 2;\nconst b = 2;\n");
 rmSync(tmp2, { recursive: true, force: true });
 
+console.log("— sensitive-path denylist —");
+const denied = [
+  ".env", ".env.local", "config/.env.production", "certs/server.pem", "db/binance-keys.json", "data/api-keys.json",
+  "src/lib/binance-live.ts", "src/lib/live-orders-guard.ts", "src/lib/exchanges/bybit.ts", "src/proxy.ts",
+  "src/app/api/auth/login/route.ts", "prisma/schema.prisma", "package.json", "package-lock.json", "bun.lock",
+  ".github/workflows/ci.yml", ".githooks/pre-commit", "scripts/live-tsmom.mjs", "next.config.ts", "src/instrumentation.ts",
+  "src/lib/hard-limits.ts", "src/lib/auth-config.ts",
+  "./src/proxy.ts", "/src/proxy.ts", "src\\proxy.ts", "src/lib/../proxy.ts", "SRC/Proxy.ts", "../outside.ts",
+];
+for (const p of denied) {
+  checkTrue(`denylisted: ${p}`, sensitivePathReason(p) !== null, `reason=${sensitivePathReason(p)}`);
+  checkTrue(`not allowed: ${p}`, !pathAllowed(p));
+}
+check("ordinary src file not denylisted", sensitivePathReason("src/lib/engine.ts"), null);
+check("path normalization", normalizeRepoPath("./src//lib/../lib/x.ts"), "src/lib/x.ts");
+check("traversal → null", normalizeRepoPath("src/../../etc/passwd"), null);
+
+const tmp3 = mkdtempSync(join(tmpdir(), "autodev-test3-"));
+mkdirSync(join(tmp3, "src", "lib"), { recursive: true });
+writeFileSync(join(tmp3, "src", "lib", "ok.ts"), "export const ok = 1;\n");
+writeFileSync(join(tmp3, "src", "proxy.ts"), "export const p = 1;\n");
+const mixed: AutodevProposal = {
+  analysis: "x", risk: "low", bump: "patch", releaseNote: "x",
+  edits: [
+    { path: "src/lib/ok.ts", search: "ok = 1", replace: "ok = 2" },
+    { path: "src/proxy.ts", search: "p = 1", replace: "p = 2" },
+  ],
+};
+const v3 = validateProposal(mixed, tmp3);
+checkTrue("validator rejects a set containing a denylisted path", !v3.ok && v3.errors.some((e) => e.includes("denylisted")), v3.errors.join("; "));
+let threw: unknown = null;
+const origWarn = console.warn;
+console.warn = () => {};
+try { applyEdits(mixed, tmp3); } catch (e) { threw = e; } finally { console.warn = origWarn; }
+checkTrue("applyEdits throws AutodevDeniedError", threw instanceof AutodevDeniedError);
+check("whole change set rejected: allowed file untouched", readFileSync(join(tmp3, "src", "lib", "ok.ts"), "utf8"), "export const ok = 1;\n");
+check("denylisted file untouched", readFileSync(join(tmp3, "src", "proxy.ts"), "utf8"), "export const p = 1;\n");
+threw = null;
+console.warn = () => {};
+try { assertNoSensitivePaths(["src/lib/ok.ts"]); } catch (e) { threw = e; } finally { console.warn = origWarn; }
+check("clean set passes assertNoSensitivePaths", threw, null);
+rmSync(tmp3, { recursive: true, force: true });
+
+console.log("— branch + pull request path —");
+const bname = autodevBranchName(new Date("2026-12-18T10:15:30.123Z"));
+check("branch name", bname, "autodev/20261218-101530");
+checkTrue("branch name matches autodev pattern", isAutodevBranch(bname));
+checkTrue("main is not an autodev branch", !isAutodevBranch("main"));
+check("parse ssh remote", parseGithubRepo("git@github.com:Owner/Repo-Name.git"), { owner: "Owner", repo: "Repo-Name" });
+check("parse https remote", parseGithubRepo("https://github.com/owner/repo"), { owner: "owner", repo: "repo" });
+check("parse https remote with creds", parseGithubRepo("https://x-access-token:abc@github.com/owner/repo.git"), { owner: "owner", repo: "repo" });
+check("non-github remote → null", parseGithubRepo("git@gitlab.com:o/r.git"), null);
+check("compare url", githubCompareUrl("o", "r", "main", bname), "https://github.com/o/r/compare/main...autodev%2F20261218-101530?expand=1");
+
+const calls: { url: string; init: RequestInit }[] = [];
+const fakeFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+  calls.push({ url: String(url), init: init ?? {} });
+  return new Response(JSON.stringify({ html_url: "https://github.com/o/r/pull/7", number: 7 }), { status: 201 });
+}) as typeof fetch;
+const FAKE_TOKEN = "test-only-token-not-real";
+const origLog = console.log;
+console.log = () => {};
+const pr = await proposeViaPullRequest({ remoteUrl: "git@github.com:o/r.git", branch: bname, base: "main", title: "autodev: fix x", body: "b", token: FAKE_TOKEN, fetchImpl: fakeFetch });
+console.log = origLog;
+check("PR opened via API", pr.prUrl, "https://github.com/o/r/pull/7");
+check("one API call", calls.length, 1);
+check("POST to pulls endpoint", calls[0]?.url, "https://api.github.com/repos/o/r/pulls");
+check("method POST", calls[0]?.init.method, "POST");
+const sentHeaders = (calls[0]?.init.headers ?? {}) as Record<string, string>;
+check("token in Authorization header", sentHeaders.Authorization, `Bearer ${FAKE_TOKEN}`);
+checkTrue("token not in URL", !calls[0]?.url.includes(FAKE_TOKEN));
+const sentBody = JSON.parse(String(calls[0]?.init.body)) as { head: string; base: string; title: string };
+check("PR head/base", { head: sentBody.head, base: sentBody.base }, { head: bname, base: "main" });
+
+calls.length = 0;
+console.log = () => {};
+const noTok = await proposeViaPullRequest({ remoteUrl: "git@github.com:o/r.git", branch: bname, base: "main", title: "t", body: "b", token: "", fetchImpl: fakeFetch });
+console.log = origLog;
+check("no token → no API call", calls.length, 0);
+check("no token → compare URL logged/returned", { prUrl: noTok.prUrl, compareUrl: noTok.compareUrl }, { prUrl: null, compareUrl: githubCompareUrl("o", "r", "main", bname) });
+
+const failFetch = (async () => new Response(JSON.stringify({ message: "Validation Failed" }), { status: 422 })) as unknown as typeof fetch;
+console.warn = () => {};
+const failed422 = await proposeViaPullRequest({ remoteUrl: "git@github.com:o/r.git", branch: bname, base: "main", title: "t", body: "b", token: FAKE_TOKEN, fetchImpl: failFetch });
+console.warn = origWarn;
+checkTrue("API failure → falls back to compare URL", failed422.prUrl === null && failed422.compareUrl !== null && /422/.test(failed422.error ?? ""));
+checkTrue("API error never echoes the token", !(failed422.error ?? "").includes(FAKE_TOKEN));
+
+const throwFetch = (async () => { throw new Error("network down"); }) as unknown as typeof fetch;
+const netFail = await openPullRequest({ owner: "o", repo: "r", head: bname, base: "main", title: "t", body: "b", token: FAKE_TOKEN, fetchImpl: throwFetch });
+checkTrue("network error handled", !netFail.ok && /network down/.test(netFail.error ?? ""));
+calls.length = 0;
+const fromMain = await openPullRequest({ owner: "o", repo: "r", head: "main", base: "main", title: "t", body: "b", token: FAKE_TOKEN, fetchImpl: fakeFetch });
+checkTrue("refuses a PR from a non-autodev branch", !fromMain.ok && calls.length === 0);
+
+// Static regression guards on the cycle itself: no push of main, no self-deploy.
+const autodevSrc = readFileSync(new URL("../src/lib/autodev.ts", import.meta.url), "utf8");
+checkTrue("never pushes main", !/"push",\s*"origin",\s*"main"/.test(autodevSrc));
+checkTrue("no self-deploy script spawn", !/spawn\w*\(/.test(autodevSrc) && !/autodev-update\.sh",/.test(autodevSrc));
+checkTrue("no in-tree build during verify", !/bun run build|next build"/.test(autodevSrc));
+checkTrue("pushes only refs/heads/<autodev branch>", /refs\/heads\/\$\{branch\}:refs\/heads\/\$\{branch\}/.test(autodevSrc));
+
 console.log("— version bump —");
 check("patch bump", nextVersion("0.5.157", "patch"), "0.5.158");
 check("minor bump", nextVersion("0.5.157", "minor"), "0.6.0");
@@ -124,8 +236,9 @@ check("broken json → null", extractJsonObject('{"a":'), null);
 
 console.log("— loopback twin —");
 check("127.0.0.8 → localhost", loopbackTwinBase("http://127.0.0.8:8888/v1"), "http://localhost:8888/v1");
-check("localhost → 127.0.0.8", loopbackTwinBase("http://localhost:8888/v1"), "http://127.0.0.8:8888/v1");
-check("127.0.0.1 → 127.0.0.8", loopbackTwinBase("http://127.0.0.1:8080/v1"), "http://127.0.0.8:8080/v1");
+// localhost / 127.0.0.1 keep their own host (no dead 127.0.0.8 twin — llm-pool.ts)
+check("localhost stays localhost", loopbackTwinBase("http://localhost:8888/v1"), "http://localhost:8888/v1");
+check("127.0.0.1 stays 127.0.0.1", loopbackTwinBase("http://127.0.0.1:8080/v1"), "http://127.0.0.1:8080/v1");
 check("external host → null", loopbackTwinBase("https://api.z.ai/api/paas/v4"), null);
 check("bad url → null", loopbackTwinBase("not a url"), null);
 

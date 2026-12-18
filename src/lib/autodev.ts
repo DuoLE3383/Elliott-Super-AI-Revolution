@@ -1,20 +1,23 @@
-// ─── autodev — self-debug + self-update agent (0.3.56) ──────────────────────
-// Closes the loop the user asked for: the app collects its own runtime errors,
-// asks the LLM provider pool (primary localhost:8888 / 127.0.0.1:8888 + 5 free
-// fallback models) for a surgical patch, VERIFIES it locally (bun build + test
-// suites), bumps the version, commits + pushes, then self-updates the VPS via
-// deploy/autodev-update.sh and posts the release note to Telegram on the next
-// boot. Every stage is guarded:
+// ─── autodev — self-debug agent that PROPOSES fixes as pull requests ────────
+// The app collects its own runtime errors, asks the LLM provider pool for a
+// surgical patch, VERIFIES it locally (typecheck + test suites), then commits
+// it on a fresh `autodev/<timestamp>` branch, pushes ONLY that branch and opens
+// a pull request (GitHub REST API, token from env GITHUB_TOKEN; without a token
+// the branch stays pushed and the compare URL is logged). It never commits to
+// main, never pushes main, never builds/restarts/redeploys the running app —
+// a human reviews and merges, and the normal deploy path ships it.
+// Every stage is guarded:
+//   • denylist   — HARD list of sensitive paths (secrets, live-order code,
+//                  auth, schema, lockfiles, CI/hooks, boot code). A change set
+//                  touching ANY of them is rejected as a whole (applyEdits).
 //   • allowlist  — edits may only touch src/**, tests/**, docs/**; never
 //                  autodev.ts / instrumentation.ts / .env / deploy / prisma
 //   • caps       — ≤6 edits per run, ≤400 changed lines, patch must apply
 //                  cleanly (search snippet must match exactly once)
-//   • verify     — build + full test suite MUST pass, else proposed files restore
-//   • proposal gate — every non-empty patch must pass the path, size, build,
-//                     and test gates before it can be committed or deployed
+//   • verify     — typecheck + full test suite MUST pass, else files restore
 //   • rate limit — ≤3 verified cycles/day, ≥AUTO_DEV_INTERVAL_MIN between runs
 //   • kill switch— pval AUTO_DEV=0 or env AUTO_DEV=0 disables everything
-import { spawn as spawnProc, execFile } from "child_process";
+import { execFile } from "child_process";
 import { createHash } from "crypto";
 import { accessSync, constants as fsConstants, existsSync, readFileSync, writeFileSync } from "fs";
 import path from "path";
@@ -142,7 +145,70 @@ const DENY_RE = [
   /^prisma\//,
 ];
 
-export function pathAllowed(rel: string): boolean {
+// HARD denylist — paths AUTO-DEV may never write, modify or delete, whatever
+// the allowlist says. Matched case-insensitively on the normalized repo path.
+const SENSITIVE_PATHS: { label: string; re: RegExp }[] = [
+  { label: ".env*", re: /(^|\/)\.env[^/]*$/i },
+  { label: "**/*.pem", re: /\.pem$/i },
+  { label: "*keys*.json", re: /(^|\/)[^/]*keys[^/]*\.json$/i },
+  { label: "binance-keys", re: /binance-keys/i },
+  { label: "src/lib/binance-live.ts", re: /^src\/lib\/binance-live\.ts$/i },
+  { label: "src/lib/live-orders-guard.ts", re: /^src\/lib\/live-orders-guard\.ts$/i },
+  { label: "src/lib/exchanges/**", re: /^src\/lib\/exchanges(\/|$)/i },
+  { label: "src/lib/hard-limits.ts", re: /^src\/lib\/hard-limits\.ts$/i },
+  { label: "src/lib/auth-config.ts", re: /^src\/lib\/auth-config\.ts$/i },
+  { label: "src/proxy.ts", re: /^src\/proxy\.ts$/i },
+  { label: "src/app/api/auth/**", re: /^src\/app\/api\/auth(\/|$)/i },
+  { label: "prisma/schema.prisma", re: /^prisma\/schema\.prisma$/i },
+  { label: "package.json", re: /^package\.json$/i },
+  { label: "package-lock.json", re: /^package-lock\.json$/i },
+  { label: "bun.lock", re: /^bun\.lockb?$/i },
+  { label: ".github/**", re: /^\.github(\/|$)/i },
+  { label: ".githooks/**", re: /^\.githooks(\/|$)/i },
+  { label: "scripts/live-tsmom.mjs", re: /^scripts\/live-tsmom\.mjs$/i },
+  { label: "next.config.ts", re: /^next\.config\.(ts|js|mjs)$/i },
+  { label: "src/instrumentation.ts", re: /^src\/instrumentation\.ts$/i },
+];
+
+/** Normalize an LLM-supplied path to a repo-relative POSIX path; null when it
+ * escapes the repo (.., absolute after normalization) or is empty/garbage. */
+export function normalizeRepoPath(p: string): string | null {
+  const raw = String(p ?? "").replace(/\\/g, "/").replace(/^(\.\/)+/, "").replace(/^\/+/, "");
+  if (!raw || raw.includes("\u0000")) return null;
+  const norm = path.posix.normalize(raw);
+  if (norm === "." || norm === ".." || norm.startsWith("../") || norm.startsWith("/")) return null;
+  return norm;
+}
+
+/** Why a path is denylisted (pattern label), or null when it is not. */
+export function sensitivePathReason(p: string): string | null {
+  const rel = normalizeRepoPath(p);
+  if (rel === null) return "path escapes the repository";
+  const hit = SENSITIVE_PATHS.find((s) => s.re.test(rel));
+  return hit ? hit.label : null;
+}
+
+export class AutodevDeniedError extends Error {
+  constructor(readonly hits: { path: string; reason: string }[]) {
+    super(`change set touches denylisted path(s): ${hits.map((h) => `${h.path} (${h.reason})`).join(", ")}`);
+    this.name = "AutodevDeniedError";
+  }
+}
+
+/** Throws (and logs) when ANY path is denylisted — the whole change set is refused. */
+export function assertNoSensitivePaths(paths: string[]): void {
+  const hits = paths
+    .map((p) => ({ path: String(p), reason: sensitivePathReason(p) }))
+    .filter((h): h is { path: string; reason: string } => h.reason !== null);
+  if (hits.length === 0) return;
+  const err = new AutodevDeniedError(hits);
+  console.warn(`[autodev] change set REJECTED — ${err.message}`);
+  throw err;
+}
+
+export function pathAllowed(p: string): boolean {
+  const rel = normalizeRepoPath(p);
+  if (rel === null || sensitivePathReason(rel) !== null) return false;
   if (DENY_RE.some((re) => re.test(rel))) return false;
   return ALLOW_RE.some((re) => re.test(rel));
 }
@@ -158,10 +224,14 @@ export function validateProposal(
   const edits = Array.isArray(proposal.edits) ? proposal.edits : [];
   if (edits.length === 0) errors.push("no edits");
   if (edits.length > maxEdits) errors.push(`${edits.length} edits > cap ${maxEdits}`);
+  for (const e of edits) {
+    const reason = sensitivePathReason(String(e.path ?? ""));
+    if (reason) errors.push(`${String(e.path ?? "")}: denylisted (${reason}) — whole change set rejected`);
+  }
   let added = 0;
   const seen = new Set<string>();
   for (const e of edits) {
-    const rel = String(e.path ?? "").replace(/^\//, "");
+    const rel = normalizeRepoPath(String(e.path ?? "")) ?? String(e.path ?? "");
     if (seen.has(rel)) errors.push(`${rel}: duplicated edit target`);
     seen.add(rel);
     if (!pathAllowed(rel)) { errors.push(`${rel}: path not allowed`); continue; }
@@ -180,10 +250,21 @@ export function validateProposal(
   return { ok: errors.length === 0, errors };
 }
 
+/** Apply a proposal. The denylist + allowlist are re-checked HERE, at the write
+ * point, for the whole change set before any file is touched: one forbidden
+ * path → nothing is written and AutodevDeniedError is thrown. */
 export function applyEdits(proposal: AutodevProposal, repoRoot: string): string[] {
+  const edits = Array.isArray(proposal.edits) ? proposal.edits : [];
+  assertNoSensitivePaths(edits.map((e) => String(e.path ?? "")));
+  const notAllowed = edits.map((e) => String(e.path ?? "")).filter((p) => !pathAllowed(p));
+  if (notAllowed.length) {
+    const err = new AutodevDeniedError(notAllowed.map((p) => ({ path: p, reason: "outside the autodev allowlist" })));
+    console.warn(`[autodev] change set REJECTED — ${err.message}`);
+    throw err;
+  }
   const touched: string[] = [];
-  for (const e of proposal.edits) {
-    const rel = String(e.path).replace(/^\//, "");
+  for (const e of edits) {
+    const rel = normalizeRepoPath(String(e.path)) as string;
     const abs = path.join(repoRoot, rel);
     const content = readFileSync(abs, "utf8");
     writeFileSync(abs, content.replace(String(e.search), String(e.replace)), "utf8");
@@ -226,8 +307,21 @@ interface AutodevState {
   bugs: AutodevBug[];
   pendingRelease: { version: string; commit: string; note: string; bugTitle: string; files: string[]; at: number } | null;
   lastRelease: { version: string; commit: string; note: string; at: number } | null;
+  lastProposal: AutodevProposalRecord | null;
   runsDay: string;
   runsCount: number;
+}
+
+export interface AutodevProposalRecord {
+  branch: string;
+  commit: string;
+  bugTitle: string;
+  note: string;
+  files: string[];
+  pushed: boolean;
+  prUrl: string | null;
+  compareUrl: string | null;
+  at: number;
 }
 
 const STATE_FILE = dataFile("autodev.json");
@@ -235,7 +329,7 @@ const MAX_BUGS = 60;
 const MAX_RUNS_PER_DAY = 3;
 const MAX_ATTEMPTS_PER_BUG = 2;
 
-let state: AutodevState = { bugs: [], pendingRelease: null, lastRelease: null, runsDay: "", runsCount: 0 };
+let state: AutodevState = { bugs: [], pendingRelease: null, lastRelease: null, lastProposal: null, runsDay: "", runsCount: 0 };
 let stateLoaded = false;
 
 function loadState(): void {
@@ -247,6 +341,7 @@ function loadState(): void {
         bugs: Array.isArray(raw.bugs) ? raw.bugs.slice(0, MAX_BUGS) : [],
         pendingRelease: raw.pendingRelease ?? null,
         lastRelease: raw.lastRelease ?? null,
+        lastProposal: raw.lastProposal ?? null,
         runsDay: raw.runsDay ?? "",
         runsCount: raw.runsCount ?? 0,
       };
@@ -465,6 +560,7 @@ export interface AutodevStatus {
   bugs: { title: string; status: string; count: number; attempts: number; source: string; lastAt: string }[];
   lastRelease: { version: string; commit: string; note: string; at: number } | null;
   pendingRelease: { version: string; commit: string; note: string; bugTitle: string; files: string[]; at: number } | null;
+  lastProposal: AutodevProposalRecord | null;
 }
 
 export function autodevStatus(): AutodevStatus {
@@ -491,6 +587,7 @@ export function autodevStatus(): AutodevStatus {
     bugs: state.bugs.slice(0, 15).map((b) => ({ title: b.title, status: b.status, count: b.count, attempts: b.attempts, source: b.source ?? "auto", lastAt: new Date(b.lastAt).toISOString() })),
     lastRelease: state.lastRelease,
     pendingRelease: state.pendingRelease,
+    lastProposal: state.lastProposal,
   };
 }
 
@@ -499,6 +596,106 @@ export function autodevStatus(): AutodevStatus {
 async function git(repoRoot: string, args: string[], timeoutMs = 120_000): Promise<string> {
   const { stdout } = await execFileP("git", ["-c", "user.name=elliott-autodev", "-c", "user.email=autodev@elliott.local", ...args], { cwd: repoRoot, timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024 });
   return stdout;
+}
+
+// ─── Branch + pull request (replaces the old commit-to-main + self-deploy) ──
+
+const AUTODEV_BRANCH_RE = /^autodev\/\d{8}-\d{6}$/;
+
+/** autodev/YYYYMMDD-HHMMSS (UTC). */
+export function autodevBranchName(now: Date = new Date()): string {
+  const iso = now.toISOString(); // 2026-12-18T10:15:30.000Z
+  return `autodev/${iso.slice(0, 10).replace(/-/g, "")}-${iso.slice(11, 19).replace(/:/g, "")}`;
+}
+
+export function isAutodevBranch(name: string): boolean {
+  return AUTODEV_BRANCH_RE.test(name);
+}
+
+/** owner/repo from a GitHub remote (ssh, https, with or without .git / creds). */
+export function parseGithubRepo(remoteUrl: string): { owner: string; repo: string } | null {
+  const s = String(remoteUrl ?? "").trim();
+  const m =
+    s.match(/^git@github\.com:([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/i) ??
+    s.match(/^(?:ssh:\/\/git@|https?:\/\/(?:[^@/\s]+@)?)github\.com\/([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/i);
+  return m ? { owner: m[1], repo: m[2] } : null;
+}
+
+export function githubCompareUrl(owner: string, repo: string, base: string, branch: string): string {
+  return `https://github.com/${owner}/${repo}/compare/${encodeURIComponent(base)}...${encodeURIComponent(branch)}?expand=1`;
+}
+
+export interface OpenPrResult {
+  ok: boolean;
+  url?: string;
+  number?: number;
+  error?: string;
+}
+
+/** POST /repos/{owner}/{repo}/pulls. The token only travels in the
+ * Authorization header and is never logged or returned. */
+export async function openPullRequest(opts: {
+  owner: string;
+  repo: string;
+  head: string;
+  base: string;
+  title: string;
+  body: string;
+  token: string;
+  fetchImpl?: typeof fetch;
+}): Promise<OpenPrResult> {
+  if (!isAutodevBranch(opts.head)) return { ok: false, error: `refusing PR from non-autodev branch ${opts.head}` };
+  const f = opts.fetchImpl ?? fetch;
+  try {
+    const res = await f(`https://api.github.com/repos/${encodeURIComponent(opts.owner)}/${encodeURIComponent(opts.repo)}/pulls`, {
+      method: "POST",
+      headers: {
+        Accept: "application/vnd.github+json",
+        Authorization: `Bearer ${opts.token}`,
+        "X-GitHub-Api-Version": "2022-11-28",
+        "Content-Type": "application/json",
+        "User-Agent": "elliott-autodev",
+      },
+      body: JSON.stringify({ title: opts.title, head: opts.head, base: opts.base, body: opts.body, draft: false, maintainer_can_modify: true }),
+      signal: AbortSignal.timeout(30_000),
+    });
+    const j = (await res.json().catch(() => null)) as { html_url?: string; number?: number; message?: string } | null;
+    if (res.status === 201 && j?.html_url) return { ok: true, url: j.html_url, number: j.number };
+    return { ok: false, error: `GitHub API ${res.status}: ${String(j?.message ?? "no message").slice(0, 200)}` };
+  } catch (e) {
+    return { ok: false, error: `GitHub API request failed: ${e instanceof Error ? e.message : String(e)}` };
+  }
+}
+
+/** After the branch is pushed: open a PR when GITHUB_TOKEN is set, else (or on
+ * API failure) fall back to logging the compare URL. */
+export async function proposeViaPullRequest(opts: {
+  remoteUrl: string;
+  branch: string;
+  base: string;
+  title: string;
+  body: string;
+  token?: string;
+  fetchImpl?: typeof fetch;
+}): Promise<{ prUrl: string | null; compareUrl: string | null; error?: string }> {
+  const gh = parseGithubRepo(opts.remoteUrl);
+  if (!gh) {
+    console.warn(`[autodev] origin is not a GitHub remote — branch ${opts.branch} pushed, open the PR manually`);
+    return { prUrl: null, compareUrl: null, error: "origin is not a GitHub remote" };
+  }
+  const compareUrl = githubCompareUrl(gh.owner, gh.repo, opts.base, opts.branch);
+  const token = (opts.token ?? "").trim();
+  if (!token) {
+    console.log(`[autodev] GITHUB_TOKEN not set — branch ${opts.branch} pushed; open the PR at ${compareUrl}`);
+    return { prUrl: null, compareUrl };
+  }
+  const pr = await openPullRequest({ owner: gh.owner, repo: gh.repo, head: opts.branch, base: opts.base, title: opts.title, body: opts.body, token, fetchImpl: opts.fetchImpl });
+  if (pr.ok && pr.url) {
+    console.log(`[autodev] pull request opened: ${pr.url}`);
+    return { prUrl: pr.url, compareUrl };
+  }
+  console.warn(`[autodev] could not open PR (${pr.error}) — branch ${opts.branch} pushed; open it at ${compareUrl}`);
+  return { prUrl: null, compareUrl, error: pr.error };
 }
 
 async function repoHygiene(repoRoot: string): Promise<boolean> {
@@ -619,11 +816,14 @@ async function proposePatch(bug: AutodevBug, files: { path: string; content: str
   return proposal;
 }
 
-// ─── Verify (build + tests) ──────────────────────────────────────────────────
+// ─── Verify (typecheck + tests) ──────────────────────────────────────────────
+// No `next build` here: building in the repo root would overwrite the .next/
+// output the running server is serving from (a half self-deploy). The full
+// build runs in CI on the pull request instead.
 
 async function verify(repoRoot: string): Promise<{ ok: boolean; log: string }> {
   try {
-    const { stdout } = await execFileP("bash", ["-lc", "bun run build && npm test"], { cwd: repoRoot, timeout: 15 * 60_000, maxBuffer: 16 * 1024 * 1024 });
+    const { stdout } = await execFileP("bash", ["-lc", "npx tsc --noEmit && npm test"], { cwd: repoRoot, timeout: 15 * 60_000, maxBuffer: 16 * 1024 * 1024 });
     return { ok: true, log: stdout.slice(-4000) };
   } catch (e) {
     const err = e as { stdout?: string; stderr?: string; message?: string };
@@ -677,18 +877,29 @@ async function runCycle(repoRoot: string, bug: AutodevBug): Promise<boolean> {
     return false;
   }
 
-  const prevVersion = (JSON.parse(readFileSync(path.join(repoRoot, "package.json"), "utf8")) as { version: string }).version;
+  // Hard denylist at the write point — rejects the whole change set.
+  try {
+    assertNoSensitivePaths(proposal.edits.map((e) => String(e.path ?? "")));
+  } catch (e) {
+    tg(`🛑 <b>AUTO-DEV refused a patch</b> on 🐞 ${bug.title}\n${e instanceof Error ? e.message : String(e)}`);
+    bug.status = "ignored";
+    saveState();
+    return false;
+  }
   const originals = new Map(
     proposal.edits.map((edit) => {
-      const rel = String(edit.path).replace(/^\//, "");
+      const rel = normalizeRepoPath(String(edit.path)) as string;
       return [rel, readFileSync(path.join(repoRoot, rel), "utf8")] as const;
     }),
   );
+  const restoreOriginals = (): void => {
+    for (const [rel, content] of originals) writeFileSync(path.join(repoRoot, rel), content, "utf8");
+  };
   const touched = applyEdits(proposal, repoRoot);
-  console.log(`[autodev] applied ${touched.length} file(s) — verifying (build + tests)…`);
+  console.log(`[autodev] applied ${touched.length} file(s) — verifying (typecheck + tests)…`);
   const v = await verify(repoRoot);
   if (!v.ok) {
-    for (const [rel, content] of originals) writeFileSync(path.join(repoRoot, rel), content, "utf8");
+    restoreOriginals();
     console.error(`[autodev] verification FAILED — proposed files restored. Log tail:\n${v.log.slice(-600)}`);
     if (bug.attempts >= MAX_ATTEMPTS_PER_BUG) {
       tg(`🧪 <b>AUTO-DEV verification failed twice</b> — gave up on 🐞 ${bug.title}`);
@@ -698,34 +909,81 @@ async function runCycle(repoRoot: string, bug: AutodevBug): Promise<boolean> {
     return false;
   }
 
-  // bump version + commit + push
-  const newVersion = nextVersion(prevVersion, proposal.bump);
-  const pkgPath = path.join(repoRoot, "package.json");
-  const pkgRaw = readFileSync(pkgPath, "utf8");
-  writeFileSync(pkgPath, `${JSON.stringify({ ...JSON.parse(pkgRaw), version: newVersion }, null, 2)}\n`, "utf8");
-  const prevCommit = (await git(repoRoot, ["rev-parse", "--short", "HEAD"])).trim(); // rollback target for autodev-update.sh
-  await git(repoRoot, ["add", ...touched, "package.json"]);
-  const commitMsg = `autodev(${newVersion}): fix ${bug.title.slice(0, 80)}\n\n${proposal.analysis.slice(0, 300)}\n\nRelease note: ${proposal.releaseNote}\nBug seen ${bug.count}x. Verified: bun build + npm test.`;
-  await git(repoRoot, ["commit", "-m", commitMsg]);
-  const commit = (await git(repoRoot, ["rev-parse", "--short", "HEAD"])).trim();
-  try {
-    if (process.env.AUTODEV_PUSH === "1") { await git(repoRoot, ["push", "origin", "main"], 180_000); } else { console.log("[autodev] AUTODEV_PUSH!=1 - da commit local, KHONG push"); }
-  } catch (e) {
-    console.error(`[autodev] push failed: ${e instanceof Error ? e.message : e} — verified commit remains local`);
-    tg(`🚫 <b>AUTO-DEV push failed</b> for ${newVersion} — verified commit ${commit} remains local; inspect Git credentials/state before retrying.`);
+  // ── propose: commit on autodev/<ts>, push ONLY that branch, open a PR ──
+  // Never commits to main, never pushes main, never builds/restarts itself.
+  // The working tree is returned to the base branch afterwards, so the running
+  // app's checkout is unchanged until a human merges and deploys.
+  const base = (await git(repoRoot, ["rev-parse", "--abbrev-ref", "HEAD"])).trim();
+  const branch = autodevBranchName();
+  if (!isAutodevBranch(branch) || base === "HEAD") {
+    restoreOriginals();
+    console.warn(`[autodev] cannot propose (branch=${branch}, base=${base}) — files restored`);
     return false;
   }
+  let commit = "";
+  try {
+    await git(repoRoot, ["checkout", "-b", branch]);
+    await git(repoRoot, ["add", "--", ...touched]);
+    const staged = (await git(repoRoot, ["diff", "--cached", "--name-only"])).split("\n").map((s) => s.trim()).filter(Boolean);
+    const unexpected = staged.filter((f) => !touched.includes(f));
+    if (unexpected.length) throw new Error(`unexpected staged files: ${unexpected.join(", ")}`);
+    assertNoSensitivePaths(staged);
+    const commitMsg = `autodev: fix ${bug.title.slice(0, 80)}\n\n${proposal.analysis.slice(0, 300)}\n\nRelease note: ${proposal.releaseNote}\nSuggested bump: ${proposal.bump}. Bug seen ${bug.count}x. Verified locally: tsc --noEmit + npm test.`;
+    await git(repoRoot, ["commit", "-m", commitMsg]);
+    commit = (await git(repoRoot, ["rev-parse", "--short", "HEAD"])).trim();
+  } catch (e) {
+    console.error(`[autodev] branch commit failed: ${e instanceof Error ? e.message : e} — restoring ${base}`);
+    await git(repoRoot, ["reset", "-q"]).catch(() => "");
+    restoreOriginals();
+    await git(repoRoot, ["checkout", base]).catch(() => "");
+    await git(repoRoot, ["branch", "-D", branch]).catch(() => "");
+    return false;
+  } finally {
+    // back to the base branch; the fix lives only on the autodev branch
+    if (commit) await git(repoRoot, ["checkout", base]).catch((err) => { console.error(`[autodev] could not return to ${base}: ${err instanceof Error ? err.message : err}`); return ""; });
+  }
 
-  bug.status = "fixed";
-  state.pendingRelease = { version: newVersion, commit, note: proposal.releaseNote, bugTitle: bug.title, files: touched, at: Date.now() };
+  let pushed = false;
+  let prUrl: string | null = null;
+  let compareUrl: string | null = null;
+  if (process.env.AUTODEV_PUSH === "1") {
+    try {
+      await git(repoRoot, ["push", "origin", `refs/heads/${branch}:refs/heads/${branch}`], 180_000);
+      pushed = true;
+    } catch (e) {
+      console.error(`[autodev] push of ${branch} failed: ${e instanceof Error ? e.message : e} — branch remains local`);
+    }
+    if (pushed) {
+      const remoteUrl = (await git(repoRoot, ["remote", "get-url", "origin"]).catch(() => "")).trim();
+      const body = [
+        `Automated fix proposal from AUTO-DEV. **Review before merging** — nothing was deployed.`,
+        "",
+        `**Bug** (seen ${bug.count}x): ${bug.title}`,
+        "",
+        `**Analysis:** ${proposal.analysis.slice(0, 1500)}`,
+        "",
+        `**Release note:** ${proposal.releaseNote}`,
+        `**Risk (self-assessed):** ${proposal.risk} · **suggested bump:** ${proposal.bump}`,
+        `**Files:** ${touched.join(", ")}`,
+        "",
+        "Verified locally with `tsc --noEmit` + `npm test`.",
+      ].join("\n");
+      const r = await proposeViaPullRequest({ remoteUrl, branch, base: "main", title: `autodev: fix ${bug.title.slice(0, 100)}`, body, token: process.env.GITHUB_TOKEN });
+      prUrl = r.prUrl;
+      compareUrl = r.compareUrl;
+    }
+  } else {
+    console.log(`[autodev] AUTODEV_PUSH!=1 — fix committed on local branch ${branch} only (not pushed)`);
+  }
+
+  bug.status = "fixed"; // proposed — don't re-propose the same bug every cycle
+  state.lastProposal = { branch, commit, bugTitle: bug.title, note: proposal.releaseNote, files: touched, pushed, prUrl, compareUrl, at: Date.now() };
   saveState();
-
-  // self-update: rebuild + restart via deploy script (passwordless sudo; if the
-  // sudoers rule is missing the push is still live and the boot check reports it)
-  const child = process.env.AUTODEV_DEPLOY === "1" ? spawnProc("sudo", ["-n", "bash", "deploy/autodev-update.sh", prevCommit], { cwd: repoRoot, detached: true, stdio: "ignore" }) : ({ pid: undefined } as any); if (process.env.AUTODEV_DEPLOY !== "1") console.log("[autodev] AUTODEV_DEPLOY!=1 - KHONG tu cap nhat VPS");
-  child.on?.("error", () => {}); // ENOENT/EACCES — release note still announced at next boot
-  child.unref?.();
-  console.log(`[autodev] pushed ${commit} (${newVersion}) — self-update spawned (pid ${child.pid ?? "n/a"})`);
+  tg(
+    `🧩 <b>AUTO-DEV proposed a fix</b> for 🐞 ${bug.title}\n🌿 ${branch} (${commit})${pushed ? "" : " — local only"}\n` +
+    `${prUrl ? `🔗 PR: ${prUrl}` : compareUrl ? `🔗 Open PR: ${compareUrl}` : ""}\n📝 ${proposal.releaseNote}\nNothing deployed — review and merge manually.`,
+  );
+  console.log(`[autodev] proposed ${commit} on ${branch} (pushed=${pushed}${prUrl ? `, pr=${prUrl}` : ""}) — no self-deploy`);
   return true;
 }
 
