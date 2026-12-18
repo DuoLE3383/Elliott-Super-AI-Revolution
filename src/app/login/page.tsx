@@ -1,12 +1,24 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
+
+const noopSubscribe = () => () => {};
+
+const NOT_CONFIGURED_MSG =
+  "Authentication is not configured on the server — the app is locked. Set AUTH_PASSWORD and a random AUTH_SECRET (32+ chars) in .env, then restart.";
 
 export default function LoginPage() {
   const router = useRouter();
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  // FAIL CLOSED — proxy redirects here with ?error=auth_not_configured when auth env is missing.
+  const notConfigured = useSyncExternalStore(
+    noopSubscribe,
+    () => new URLSearchParams(window.location.search).get("error") === "auth_not_configured",
+    () => false,
+  );
+  const shownError = error || (notConfigured ? NOT_CONFIGURED_MSG : "");
   const [busy, setBusy] = useState(false);
 
   async function submit(e: React.FormEvent) {
@@ -27,7 +39,7 @@ export default function LoginPage() {
         router.refresh();
       } else {
         const d = await r.json().catch(() => ({}));
-        setError(String(d.error || "Dang nhap that bai"));
+        setError(d.error === "auth_not_configured" ? NOT_CONFIGURED_MSG : String(d.error || "Dang nhap that bai"));
         setBusy(false);
       }
     } catch {
@@ -61,7 +73,7 @@ export default function LoginPage() {
           className="w-full rounded-md border border-white/15 bg-[#0a0f1a] px-3 py-2 text-[10.5px] text-zinc-100 outline-none focus:border-emerald-400/50"
           placeholder="••••••••"
         />
-        {error && <p className="mt-2 text-xs text-rose-400">{error}</p>}
+        {shownError && <p className="mt-2 text-xs text-rose-400">{shownError}</p>}
         <button
           type="submit"
           disabled={busy || !password}

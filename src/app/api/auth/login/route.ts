@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createHash, createHmac, timingSafeEqual } from "crypto";
+import { createHash, timingSafeEqual } from "crypto";
+import { AUTH_COOKIE, AUTH_NOT_CONFIGURED, authConfig, clientIpOf, signSession } from "@/lib/auth-config";
 
 export const dynamic = "force-dynamic";
 
-const COOKIE = "ell_session";
+const COOKIE = AUTH_COOKIE;
 
 // ── RATE LIMIT — chặn vét mật khẩu (brute force) ─────────────────────────────
 // 8 lần SAI / 5 phút / IP → 429 kèm Retry-After (in-memory, dependency-free).
@@ -14,9 +15,10 @@ const WINDOW_MS = 5 * 60_000;
 const MAX_FAILS = 8;
 const fails = new Map<string, number[]>(); // ip → các mốc thời điểm sai
 
+// Behind Cloudflare: prefer cf-connecting-ip (set by the CF edge), then
+// x-real-ip, then the first x-forwarded-for hop.
 function clientIp(req: NextRequest): string {
-  const fwd = (req.headers.get("x-forwarded-for") || "").split(",")[0]?.trim();
-  return req.headers.get("x-real-ip") || fwd || "local";
+  return clientIpOf(req.headers);
 }
 
 function tooManyFails(ip: string): boolean {
@@ -40,13 +42,16 @@ function noteFail(ip: string): void {
 }
 
 export async function POST(req: NextRequest) {
-  const password = process.env.AUTH_PASSWORD;
-  if (!password) {
+  // FAIL CLOSED — no login at all unless AUTH_PASSWORD + a 32+ char AUTH_SECRET are set.
+  const cfg = authConfig();
+  if (!cfg.ok) {
+    console.error(`[auth] login refused — ${cfg.reason}`);
     return NextResponse.json(
-      { ok: false, error: "AUTH_PASSWORD chua cau hinh trong .env" },
-      { status: 500 },
+      { ok: false, error: AUTH_NOT_CONFIGURED, message: "Authentication is not configured on the server (set AUTH_PASSWORD and a 32+ char AUTH_SECRET in .env)." },
+      { status: 503 },
     );
   }
+  const password = cfg.password;
   let body: { password?: unknown } = {};
   try {
     body = (await req.json()) as { password?: unknown };
@@ -69,11 +74,10 @@ export async function POST(req: NextRequest) {
   }
   fails.delete(ip); // đúng mật khẩu — mở khóa luôn IP này
   const days = Math.max(1, Number(process.env.AUTH_TTL_DAYS || 7));
-  const exp = String(Date.now() + days * 86_400_000);
-  const secret = process.env.AUTH_SECRET || password;
-  const sig = createHmac("sha256", secret).update(exp).digest("hex");
+  // Signed ONLY with AUTH_SECRET (never derived from the password).
+  const token = await signSession(Date.now() + days * 86_400_000, cfg.secret);
   const res = NextResponse.json({ ok: true });
-  res.cookies.set(COOKIE, `${exp}.${sig}`, {
+  res.cookies.set(COOKIE, token, {
     httpOnly: true,
     sameSite: "lax",
     path: "/",

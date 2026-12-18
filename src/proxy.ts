@@ -1,74 +1,61 @@
 import { NextRequest, NextResponse } from "next/server";
+import { AUTH_COOKIE, AUTH_NOT_CONFIGURED, authConfig, verifySession } from "./lib/auth-config";
 
-// Login gate - bao toan bo web khi chua public. Bat khi .env co AUTH_PASSWORD
-// (khong set = mo nhu cu). Session = cookie HMAC(exp), khong dependency.
+// Login gate — bao toan bo web. FAIL CLOSED: neu AUTH_PASSWORD trong, hoac
+// AUTH_SECRET thieu / ngan hon 32 ky tu / trung AUTH_PASSWORD → KHOA app
+// (pages → /login?error=auth_not_configured, /api/* → 503). Session = cookie
+// HttpOnly "ell_session" = "<exp>.<HMAC-SHA256(exp, AUTH_SECRET)>" — chi ky
+// bang AUTH_SECRET, khong bao gio suy ra tu AUTH_PASSWORD.
 
-const COOKIE = "ell_session";
-
-async function hmacHex(expStr: string, secret: string): Promise<string> {
-  const key = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
+/** WATCHDOG-LOOPBACK — the local watchdog / engine probes these read-only
+ *  endpoints on loopback without a session cookie. */
+function loopbackExempt(req: NextRequest, pathname: string): boolean {
+  // Loopback = Host header is loopback AND no proxy/CDN forwarding header.
+  // Caddy (header_up) and Cloudflare always add X-Forwarded-For / X-Real-IP /
+  // Forwarded / CF-Connecting-IP to external requests; internal fetch() from
+  // the engine/watchdog never does. X-Forwarded-For / X-Real-IP values are NOT
+  // trusted to identify localhost (client-spoofable) — only their absence counts.
+  const host = req.headers.get("host") || "";
+  const loopback = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(host);
+  const forwarded =
+    req.headers.get("x-forwarded-for") ||
+    req.headers.get("x-real-ip") ||
+    req.headers.get("forwarded") ||
+    req.headers.get("cf-connecting-ip") ||
+    "";
+  if (!loopback || forwarded) return false;
+  return (
+    pathname === "/api/engine" ||
+    pathname === "/api/llm/test" ||
+    (req.method === "GET" && (pathname === "/api/audit-ledger" || pathname === "/api/audit-replay"))
   );
-  const mac = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(expStr));
-  return [...new Uint8Array(mac)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 export async function proxy(req: NextRequest) {
-  const password = process.env.AUTH_PASSWORD;
-  if (!password) return NextResponse.next();
-  const secret = process.env.AUTH_SECRET || password;
-
-  const token = req.cookies.get(COOKIE)?.value ?? "";
-  const dot = token.indexOf(".");
-  let ok = false;
-  if (dot > 0) {
-    const expStr = token.slice(0, dot);
-    const sig = token.slice(dot + 1);
-    const exp = Number(expStr);
-    if (Number.isFinite(exp) && exp > Date.now() && sig) {
-      ok = (await hmacHex(expStr, secret)) === sig;
-    }
-  }
-  if (ok) return NextResponse.next();
-
   const { pathname, search } = req.nextUrl;
-  if (pathname === "/api/autodev/status") return NextResponse.next();
-  // Local-only: allow autodev/report from localhost for manual testing (external still blocked by auth)
-  if (pathname === "/api/autodev/report") {
-    const fwd = req.headers.get("x-forwarded-for") || "";
-    const ip = req.headers.get("x-real-ip") || fwd.split(",")[0]?.trim() || "";
-    // Next.js dev/prod behind pm2: localhost has no forwarded IP or is 127.0.0.1 / ::1
-    if (!ip || ip === "127.0.0.1" || ip === "::1" || ip === "::ffff:127.0.0.1") return NextResponse.next();
+  const cfg = authConfig();
+
+  if (cfg.ok) {
+    const token = req.cookies.get(AUTH_COOKIE)?.value ?? "";
+    if (token && (await verifySession(token, cfg.secret))) return NextResponse.next();
   }
+
+  // /api/autodev/* and every other route have NO header-based exception.
   if (pathname.startsWith("/api/")) {
-    // WATCHDOG-LOOPBACK — the local watchdog probes /api/engine,
-    // /api/llm/test, GET /api/audit-ledger + GET /api/audit-replay (read-only loopback) without a session cookie. Exempt those two ONLY for
-    // loopback hosts so the public tunnel stays fully gated (401 there).
-    // FIX 09/12: loopback chỉ xét Host header là THIẾU — qua Caddy :81
-    // (header_up Host {host} passthrough) kẻ ngoài chỉ cần gửi
-    // "Host: localhost" là lách auth được. Thêm điều kiện KHÔNG có
-    // X-Forwarded-For / X-Real-IP / Forwarded: Caddy LUÔN gắn các header
-    // này cho request ngoài (Caddyfile header_up), còn fetch() nội bộ từ
-    // engine/watchdog không bao giờ gắn → exemption chỉ còn đúng luồng local.
-    const host = req.headers.get("host") || "";
-    const loopback = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(host);
-    const forwarded =
-      req.headers.get("x-forwarded-for") ||
-      req.headers.get("x-real-ip") ||
-      req.headers.get("forwarded") ||
-      "";
-    if (loopback && !forwarded && (pathname === "/api/engine" || pathname === "/api/llm/test" || (req.method === "GET" && (pathname === "/api/audit-ledger" || pathname === "/api/audit-replay")))) {
-      return NextResponse.next();
+    if (loopbackExempt(req, pathname)) return NextResponse.next();
+    if (!cfg.ok) {
+      return NextResponse.json(
+        { error: AUTH_NOT_CONFIGURED, message: "Authentication is not configured on the server (set AUTH_PASSWORD and a 32+ char AUTH_SECRET)." },
+        { status: 503 },
+      );
     }
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
   const url = req.nextUrl.clone();
   url.pathname = "/login";
-  url.search = `?next=${encodeURIComponent(pathname + search)}`;
+  const params = new URLSearchParams({ next: pathname + search });
+  if (!cfg.ok) params.set("error", AUTH_NOT_CONFIGURED);
+  url.search = `?${params.toString()}`;
   return NextResponse.redirect(url);
 }
 
