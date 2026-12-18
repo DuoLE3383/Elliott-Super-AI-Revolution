@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Tracked pre-commit hook. Enable once per clone:
+#   git config core.hooksPath .githooks
+#
+# 1) Secret scan: gitleaks on the STAGED changes (config: .gitleaks.toml).
+#    Findings → commit blocked. gitleaks missing → commit blocked too.
+# 2) Version bump (same behaviour as the old .git/hooks/pre-commit): if
+#    package.json is not already staged, bump the patch version and stage it.
+set -e
+
+GITLEAKS="$(command -v gitleaks 2>/dev/null || true)"
+if [ -z "$GITLEAKS" ] && [ -x "$HOME/.local/bin/gitleaks" ]; then GITLEAKS="$HOME/.local/bin/gitleaks"; fi
+if [ -z "$GITLEAKS" ]; then
+  echo "[pre-commit] BLOCKED: gitleaks is not installed, so staged changes cannot be scanned for secrets." >&2
+  echo "[pre-commit] Install it (https://github.com/gitleaks/gitleaks/releases, e.g. into ~/.local/bin) and retry." >&2
+  exit 1
+fi
+
+if ! "$GITLEAKS" git --pre-commit --staged --redact --verbose --no-banner --log-level warn .; then
+  echo "[pre-commit] BLOCKED: gitleaks found possible secrets in the staged changes (values redacted above)." >&2
+  echo "[pre-commit] Remove them from the commit. Allowlist only verified false positives in .gitleaks.toml." >&2
+  exit 1
+fi
+
+# ── version bump (copied from the previous .git/hooks/pre-commit) ──
+if git diff --cached --name-only | grep -qx 'package.json'; then
+  exit 0
+fi
+npm version patch --no-git-tag-version >/dev/null 2>&1 || true
+git add package.json
+[ -f package-lock.json ] && { git add package-lock.json 2>/dev/null || true; }
+echo "[pre-commit] version -> $(node -p "require('./package.json').version")"

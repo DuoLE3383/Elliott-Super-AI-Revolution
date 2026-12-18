@@ -1,0 +1,27 @@
+# gitleaks config — default ruleset + allowlists for VERIFIED false positives only.
+# Each entry below was checked by hand against the full history scan
+# (gitleaks git) and the tracked tree; do not add broad path allowlists.
+title = "Elliott gitleaks config"
+
+[extend]
+useDefault = true
+
+# params-store table rows: `{ key: "WYC_RPS50_MIN", group: ... }` — the
+# "key" is a parameter NAME (UPPER_SNAKE identifier), not a credential.
+# Flagged by generic-api-key in src/lib/params-store.ts and in historical
+# copies of it (params-store.ts.bak-stake510, tool-results/read_*.txt).
+[[allowlists]]
+description = "params-store parameter names (key: \"UPPER_SNAKE\", group: ...)"
+regexTarget = "line"
+regexes = ['''\{\s*key:\s*"[A-Z][A-Z0-9_]*",\s*group:''']
+
+# scripts/smoke-wyckoff-bapi.mts: synthetic Binance key/secret fixtures
+# (alphabet + digit sequence, sliced to 32 and padded with x / y) used with
+# DATA_DIR=/tmp/wytest for a save/mask round-trip. Not real credentials.
+[[allowlists]]
+description = "synthetic Binance key fixture in smoke-wyckoff-bapi"
+condition = "AND"
+paths = ['''^scripts/smoke-wyckoff-bapi\.mts$''']
+regexTarget = "line"
+# (`\+?` because in git-history scans the line is the diff line, e.g. "+const KEY = …")
+regexes = ['''^\s*\+?const (KEY|SEC) = "[^"]+"\.slice\(0, 32\)\.padEnd\(64, "[xy]"\);\s*$''']
