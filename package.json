@@ -1,6 +1,6 @@
 {
   "name": "nextjs_tailwind_shadcn_ts",
-  "version": "0.6.218",
+  "version": "0.6.219",
   "private": true,
   "scripts": {
     "dev": "next dev -p 3000 2>&1 | tee dev.log",
@@ -11,9 +11,10 @@
     "start": "NODE_ENV=production node .next/standalone/server.js",
     "start:node": "NODE_ENV=production node .next/standalone/server.js",
     "lint": "eslint .",
-    "test": "npx -y tsx tests/entry-funnel.test.mts && npx -y tsx tests/cycle-coordinator.test.mts && npx -y tsx tests/liquidation-clamp.test.mts && npx -y tsx tests/llm-pool.test.mts && npx -y tsx tests/command-brief.test.mts && npx -y tsx tests/autodev.test.mts && npx -y tsx tests/bfetch.test.mts && npx -y tsx tests/llm-review-safety.test.mts && npx -y tsx tests/mark-price.test.mts && npx -y tsx tests/hard-limits.test.mts && npx -y tsx tests/proxy-auth.test.mts && npx -y tsx tests/entry-gates.test.mts",
+    "test": "npx -y tsx tests/entry-funnel.test.mts && npx -y tsx tests/cycle-coordinator.test.mts && npx -y tsx tests/liquidation-clamp.test.mts && npx -y tsx tests/llm-pool.test.mts && npx -y tsx tests/command-brief.test.mts && npx -y tsx tests/autodev.test.mts && npx -y tsx tests/bfetch.test.mts && npx -y tsx tests/llm-review-safety.test.mts && npx -y tsx tests/mark-price.test.mts && npx -y tsx tests/hard-limits.test.mts && npx -y tsx tests/proxy-auth.test.mts && npx -y tsx tests/entry-gates.test.mts && npx -y tsx tests/reconcile.test.mts",
+    "reconcile:check": "npx -y tsx scripts/reconcile-check.mts",
     "lint:ci": "node scripts/lint-ratchet.mjs",
-    "test:ci": "npx -y tsx tests/entry-funnel.test.mts && npx -y tsx tests/cycle-coordinator.test.mts && npx -y tsx tests/liquidation-clamp.test.mts && npx -y tsx tests/command-brief.test.mts && npx -y tsx tests/autodev.test.mts && npx -y tsx tests/bfetch.test.mts && npx -y tsx tests/llm-review-safety.test.mts && npx -y tsx tests/mark-price.test.mts && npx -y tsx tests/hard-limits.test.mts && npx -y tsx tests/proxy-auth.test.mts && npx -y tsx tests/entry-gates.test.mts",
+    "test:ci": "npx -y tsx tests/entry-funnel.test.mts && npx -y tsx tests/cycle-coordinator.test.mts && npx -y tsx tests/liquidation-clamp.test.mts && npx -y tsx tests/command-brief.test.mts && npx -y tsx tests/autodev.test.mts && npx -y tsx tests/bfetch.test.mts && npx -y tsx tests/llm-review-safety.test.mts && npx -y tsx tests/mark-price.test.mts && npx -y tsx tests/hard-limits.test.mts && npx -y tsx tests/proxy-auth.test.mts && npx -y tsx tests/entry-gates.test.mts && npx -y tsx tests/reconcile.test.mts",
     "db:push": "prisma db push --accept-data-loss",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",

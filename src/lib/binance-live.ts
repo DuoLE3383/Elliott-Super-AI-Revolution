@@ -342,6 +342,15 @@ export async function liveClose(symbol: string, side: "LONG" | "SHORT", dryRunTr
   }
 }
 
+/** RECONCILE — read-only signed GET for the DB↔exchange position check. Only an
+ *  allowlist of GET endpoints; never a POST/DELETE (the LIVE_ORDERS guard is
+ *  untouched — GET always passes it). Throws "no-key" when no keys configured. */
+export type ReadOnlyEndpoint = "/fapi/v2/positionRisk" | "/fapi/v1/openOrders";
+export async function signedReadOnly(endpoint: ReadOnlyEndpoint): Promise<{ ok: boolean; status: number; body: unknown }> {
+  if (endpoint !== "/fapi/v2/positionRisk" && endpoint !== "/fapi/v1/openOrders") throw new Error(`read-only endpoint not allowed: ${String(endpoint)}`);
+  return signed("GET", endpoint);
+}
+
 /** LIVE in progress has vi the san nao not — dung to canh bao when turn-off con trade. */
 export async function liveOpenCount(): Promise<number> {
   try {

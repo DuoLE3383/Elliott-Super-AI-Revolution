@@ -171,6 +171,7 @@ import { createCycleCoordinator } from "./cycle-coordinator";
 import { liquidationClampPnl } from "./liquidation";
 import { holdEngineLease } from "./engine-lease";
 import { getLastPrice, getMarkPrice } from "./mark-price";
+import { lastReconcileView } from "./reconcile";
 
 // ─── engine state (global + persisted) ───────────────────────────────────────
 
@@ -3232,6 +3233,8 @@ export function engineSnapshot(): {
   statusLog: EngineVolatile["statusLog"];
   /** trail per-trade `tradeId -> trail` (multi-position) — panel read trails, trail giu lai cho tuong thich old */
   trails: Record<string, any>;
+  /** RECONCILE — last READ-ONLY DB↔Binance check (counts only, null until first run) */
+  reconcile: ReturnType<typeof lastReconcileView>;
 } {
   const { p, v } = eng();
   const status = v.lastCycleStatus.trim();
@@ -3268,6 +3271,7 @@ export function engineSnapshot(): {
     live: { on: p.live.on, confirmedAt: p.live.confirmedAt, keys: !!effectiveKeys(), venue: p.live.venue },
     wyckoff: wyckoffEngineStatus(),
     signalTotals: { ...signalTotals },
+    reconcile: lastReconcileView(),
   };
 }
 
@@ -3525,6 +3529,23 @@ export async function startEngineScheduler(): Promise<void> {
   evIv.unref?.();
   const evWatchIv = setInterval(() => void runEvolveWatchNow(), 30 * 60_000);
   evWatchIv.unref?.();
+
+  // RECONCILE — READ-ONLY DB(LiveBook) ↔ Binance USDT-M position check every
+  // 15 min (first run 2 min after boot). Report + Telegram on state change only;
+  // fully isolated: a failure here can never break the engine.
+  const reconcileTick = (): void => {
+    try {
+      void import("./reconcile-run")
+        .then((m) => m.runReconcileAndAlert())
+        .catch((e) => console.warn(`[reconcile] load failed: ${e instanceof Error ? e.message : String(e)}`));
+    } catch {
+      /* never break the engine */
+    }
+  };
+  const recBoot = setTimeout(reconcileTick, 2 * 60_000);
+  recBoot.unref?.();
+  const recIv = setInterval(reconcileTick, 15 * 60_000);
+  recIv.unref?.();
 
   // 0.2.93 — book A (Vulcan/DonchianBreakout port): engine rieng bang VulcanBook,
   // bam klines 15m, KHONG dung chuoi von book B. VULCAN_A=0 to tat.
