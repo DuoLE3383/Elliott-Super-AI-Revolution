@@ -2,7 +2,7 @@
 //  • no cookie → every API 401, even with spoofed localhost headers
 //  • FAIL CLOSED: missing password / missing or short secret → locked (API 503, pages → /login?error=auth_not_configured)
 //  • valid cookie signed with AUTH_SECRET → allowed; wrong/expired/password-signed → rejected
-//  • watchdog loopback probe (Host localhost, no forwarding headers) keeps working
+//  • watchdog probe works only with the AUTH_SECRET-derived x-elliott-probe token (GET, read-only paths)
 import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
 
@@ -16,7 +16,7 @@ function setEnv(password: string | undefined, secret: string | undefined): void 
 }
 setEnv(PASSWORD, SECRET);
 const { proxy } = await import("../src/proxy");
-const { AUTH_COOKIE, authConfig, clientIpOf, signSession } = await import("../src/lib/auth-config");
+const { AUTH_COOKIE, PROBE_HEADER, authConfig, clientIpOf, probeToken, signSession } = await import("../src/lib/auth-config");
 
 async function sign(exp: string, secret: string): Promise<string> {
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
@@ -58,11 +58,19 @@ assert.equal(pageNoCookie.status, 307, "page without cookie → redirect");
 assert.match(pageNoCookie.headers.get("location") ?? "", /\/login\?next=%2Fauto$/);
 assert.equal((await withCookie("/auto", `${exp}.${await sign(exp, SECRET)}`, "GET")).status, 200, "page with valid cookie → allowed");
 
-// 3) watchdog loopback probe still works (no cookie, Host localhost, no forwarding headers)
-assert.equal((await proxy(req("/api/engine", { headers: { host: "localhost:3001" } }))).status, 200, "watchdog GET /api/engine on loopback");
-assert.equal((await proxy(req("/api/audit-ledger", { headers: { host: "127.0.0.1:3001" } }))).status, 200, "GET /api/audit-ledger on loopback");
-assert.equal((await proxy(req("/api/audit-ledger", { method: "POST", headers: { host: "127.0.0.1:3001" } }))).status, 401, "POST /api/audit-ledger not exempt");
-assert.equal((await proxy(req("/api/params", { headers: { host: "localhost:3001" } }))).status, 401, "other API not exempt on loopback");
+// 3) watchdog probe: x-elliott-probe = HMAC("elliott-internal-probe", AUTH_SECRET), GET on read-only paths only.
+//    Loopback Host alone is NOT enough (Next sets x-forwarded-for itself; Host is client-controlled).
+const probe = await probeToken(SECRET);
+const P = (path: string, method = "GET", extra: Record<string, string> = {}) =>
+  proxy(req(path, { method, headers: { host: "localhost:3001", [PROBE_HEADER]: probe, ...extra } }));
+assert.equal((await P("/api/engine")).status, 200, "watchdog GET /api/engine with probe token");
+assert.equal((await P("/api/audit-ledger")).status, 200, "GET /api/audit-ledger with probe token");
+assert.equal((await P("/api/engine", "GET", { "x-forwarded-for": "127.0.0.1" })).status, 200, "probe works with Next's own x-forwarded-for");
+assert.equal((await P("/api/engine", "POST")).status, 401, "POST /api/engine not exempt (engine actions need a session)");
+assert.equal((await P("/api/params")).status, 401, "other API not exempt with probe token");
+assert.equal((await proxy(req("/api/engine", { headers: { host: "localhost:3001" } }))).status, 401, "loopback Host without token → 401");
+assert.equal((await proxy(req("/api/engine", { headers: { [PROBE_HEADER]: await probeToken(PASSWORD + "-not-the-secret-xxxxxxxx") } }))).status, 401, "token from another key → 401");
+assert.equal((await proxy(req("/api/engine", { headers: { [PROBE_HEADER]: "0".repeat(64) } }))).status, 401, "zero token → 401");
 
 // 4) FAIL CLOSED — locked configurations
 const validToken = `${exp}.${await sign(exp, SECRET)}`;
@@ -88,7 +96,8 @@ for (const [name, pw, sec] of locked) {
   const loc = new URL(page.headers.get("location") ?? "", "https://app.example");
   assert.equal(loc.pathname, "/login", `${name}: redirect to /login`);
   assert.equal(loc.searchParams.get("error"), "auth_not_configured", `${name}: clear message flag`);
-  assert.equal((await proxy(req("/api/engine", { headers: { host: "localhost:3001" } }))).status, 200, `${name}: watchdog loopback probe still OK`);
+  // locked app: no secret to verify against → the probe is refused like everything else (503, not "no response")
+  assert.equal((await proxy(req("/api/engine", { headers: { host: "localhost:3001", [PROBE_HEADER]: probe } }))).status, 503, `${name}: probe refused while locked`);
 }
 assert.equal("short-secret-31-chars-xxxxxxxxx".length, 31);
 

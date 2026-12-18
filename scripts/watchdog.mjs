@@ -1,6 +1,7 @@
 import fs from "fs";
 import path from "path";
 import { execSync } from "child_process";
+import { createHmac } from "crypto";
 import { fileURLToPath } from "url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -26,6 +27,8 @@ function readEnvFile(file) {
 const ENV = readEnvFile(path.join(ROOT, ".env"));
 const POOL_ENV = readEnvFile(path.join(HOME, "api-pool/.env"));
 const POOL_KEY = POOL_ENV.LITELLM_MASTER_KEY || "";
+// Probe header for read-only engine endpoints (see src/proxy.ts WATCHDOG-PROBE).
+const PROBE_TOKEN = ENV.AUTH_SECRET ? createHmac("sha256", ENV.AUTH_SECRET).update("elliott-internal-probe").digest("hex") : "";
 
 const state = {
   elliott: 0, pool: 0, llm: 0, llmLastDetail: "",
@@ -98,7 +101,10 @@ async function poolProbe() {
 async function checkElliott() {
   let ok = false, reason = "", synced = 0;
   try {
-    const r = await fetch("http://localhost:3001/api/engine", { signal: AbortSignal.timeout(8000) });
+    const r = await fetch("http://localhost:3001/api/engine", {
+      headers: PROBE_TOKEN ? { "x-elliott-probe": PROBE_TOKEN } : {},
+      signal: AbortSignal.timeout(8000),
+    });
     if (r.ok) { const j = await r.json(); synced = Number(j.syncedAt || 0); ok = true; }
     else reason = "HTTP " + r.status;
   } catch (e) { reason = "no response (" + (e.name || "error") + ")"; }

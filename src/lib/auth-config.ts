@@ -63,6 +63,16 @@ export async function verifySession(token: string, secret: string, now = Date.no
   return safeEqual(await hmacHex(expStr, secret), sig);
 }
 
+/** Internal probe header (watchdog → read-only engine endpoints). Value =
+ *  hex HMAC("elliott-internal-probe", AUTH_SECRET); only processes that can read
+ *  the server .env can compute it. A loopback/Host check cannot be used: the
+ *  Next server itself sets x-forwarded-for from the socket on every request. */
+export const PROBE_HEADER = "x-elliott-probe";
+export const PROBE_MESSAGE = "elliott-internal-probe";
+export function probeToken(secret: string): Promise<string> {
+  return hmacHex(PROBE_MESSAGE, secret);
+}
+
 /** Client IP for rate limiting. Behind Cloudflare the edge sets cf-connecting-ip
  *  (overwriting any client value), so it is preferred; then x-real-ip, then the
  *  first x-forwarded-for hop. */

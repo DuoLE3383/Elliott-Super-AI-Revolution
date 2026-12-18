@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { AUTH_COOKIE, AUTH_NOT_CONFIGURED, authConfig, verifySession } from "./lib/auth-config";
+import { AUTH_COOKIE, AUTH_NOT_CONFIGURED, PROBE_HEADER, authConfig, probeToken, safeEqual, verifySession } from "./lib/auth-config";
 
 // Login gate — bao toan bo web. FAIL CLOSED: neu AUTH_PASSWORD trong, hoac
 // AUTH_SECRET thieu / ngan hon 32 ky tu / trung AUTH_PASSWORD → KHOA app
@@ -7,28 +7,18 @@ import { AUTH_COOKIE, AUTH_NOT_CONFIGURED, authConfig, verifySession } from "./l
 // HttpOnly "ell_session" = "<exp>.<HMAC-SHA256(exp, AUTH_SECRET)>" — chi ky
 // bang AUTH_SECRET, khong bao gio suy ra tu AUTH_PASSWORD.
 
-/** WATCHDOG-LOOPBACK — the local watchdog / engine probes these read-only
- *  endpoints on loopback without a session cookie. */
-function loopbackExempt(req: NextRequest, pathname: string): boolean {
-  // Loopback = Host header is loopback AND no proxy/CDN forwarding header.
-  // Caddy (header_up) and Cloudflare always add X-Forwarded-For / X-Real-IP /
-  // Forwarded / CF-Connecting-IP to external requests; internal fetch() from
-  // the engine/watchdog never does. X-Forwarded-For / X-Real-IP values are NOT
-  // trusted to identify localhost (client-spoofable) — only their absence counts.
-  const host = req.headers.get("host") || "";
-  const loopback = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(host);
-  const forwarded =
-    req.headers.get("x-forwarded-for") ||
-    req.headers.get("x-real-ip") ||
-    req.headers.get("forwarded") ||
-    req.headers.get("cf-connecting-ip") ||
-    "";
-  if (!loopback || forwarded) return false;
-  return (
-    pathname === "/api/engine" ||
-    pathname === "/api/llm/test" ||
-    (req.method === "GET" && (pathname === "/api/audit-ledger" || pathname === "/api/audit-replay"))
-  );
+/** WATCHDOG-PROBE — the local watchdog reads these engine endpoints without a
+ *  session cookie by sending PROBE_HEADER = HMAC("elliott-internal-probe",
+ *  AUTH_SECRET). The old "loopback Host + no forwarding header" rule never
+ *  matched in production: the Next server itself sets x-forwarded-for from the
+ *  socket on every request (next/dist/server/base-server.js), and Host/IP
+ *  headers are client-controlled anyway. Read-only methods only. */
+const PROBE_PATHS = new Set(["/api/engine", "/api/audit-ledger", "/api/audit-replay"]);
+async function probeExempt(req: NextRequest, pathname: string, secret: string): Promise<boolean> {
+  if (req.method !== "GET" || !PROBE_PATHS.has(pathname)) return false;
+  const sent = req.headers.get(PROBE_HEADER) ?? "";
+  if (!/^[0-9a-f]{64}$/.test(sent)) return false;
+  return safeEqual(await probeToken(secret), sent);
 }
 
 export async function proxy(req: NextRequest) {
@@ -42,7 +32,7 @@ export async function proxy(req: NextRequest) {
 
   // /api/autodev/* and every other route have NO header-based exception.
   if (pathname.startsWith("/api/")) {
-    if (loopbackExempt(req, pathname)) return NextResponse.next();
+    if (cfg.ok && (await probeExempt(req, pathname, cfg.secret))) return NextResponse.next();
     if (!cfg.ok) {
       return NextResponse.json(
         { error: AUTH_NOT_CONFIGURED, message: "Authentication is not configured on the server (set AUTH_PASSWORD and a 32+ char AUTH_SECRET)." },
