@@ -138,7 +138,6 @@ import {
   TP_LIQ_SAFE,
   UNIVERSE_MIN_CANDLES,
   RISK_MAX_STAKE,
-  SL_ROI_MAX,
   allowDcaAdd,
   clampLev,
   clampStake,
@@ -146,7 +145,6 @@ import {
   UNIVERSE_TOP,
 } from "./params";
 import { hydrateParams } from "./params-store";
-import { HARD_MAX_LEV, hardLev, hardRiskVeto } from "./hard-limits";
 import { type TradeLesson, type XgbResult } from "./xgb";
 import {
   SL_DEEP_FRAC,
@@ -183,6 +181,8 @@ import {
   type TrainSnapshot,
 } from "./engine-snapshots";
 export type { BcastSnapshot, BcastVerdictLite, TrainRunLite, TrainSnapshot } from "./engine-snapshots";
+import { dynLeverage, hardGateFinal, stakeCompLev } from "./engine-leverage";
+export { dynLeverage } from "./engine-leverage";
 
 // ─── engine state (global + persisted) ───────────────────────────────────────
 
@@ -1716,10 +1716,6 @@ async function llmGate(
 }
 
 
-// B 0.3.4 — dynamic leverage 5x-20x theo score + ATR
-// score vua du gate -> 5x, manh +15 score -> 20x, ATR to -> tu ha lev
-// Tran cung 20x — not bao gio exceeded, du score high toi where
-
 // ─── AGENTS — nguon duy most: ./agent-presets (UI + engine + digest same so) ──
 function applyAgentPreset(cfg: any): any {
   const id = (cfg?.agent || "HERCULES") as AgentId;
@@ -1741,26 +1737,6 @@ function applyAgentPreset(cfg: any): any {
   };
   // Giu runTf user enabled/tat — preset Agent not is write de TF
   return { ...cfg, ...identity, runTf: cfg?.runTf?.length ? cfg.runTf : [...pr.runTf] };
-}
-
-export function dynLeverage(score: number, minScore: number, atrPct: number): number {
-  const scorePart = 5 + Math.min(15, Math.max(0, score - minScore)) * 1.0;
-  const volPart = Math.max(0.33, Math.min(1, 0.6 / Math.max(0.3, atrPct)));
-  const lev = Math.round(scorePart * volPart);
-  // HARD-LIMITS — never above HARD_MAX_LEV, whatever score/ATR say.
-  return hardLev(Math.min(HARD_MAX_LEV, Math.max(1, lev)));
-}
-
-// stake nho -> lev lon bu notional — still capped at HARD_MAX_LEV (hard-limits.ts)
-function stakeCompLev(baseLev: number, stakePct: number): number {
-  const comp = 10 / Math.max(1, stakePct);
-  return hardLev(Math.round(baseLev * comp));
-}
-
-/** HARD-LIMITS code gate on the FINAL executed numbers (defense in depth —
- *  llmReview runs the same rules, this one runs even if the review path changes). */
-function hardGateFinal(sl: number, tp: number, lev: number, stake: number): string[] {
-  return hardRiskVeto({ slPct: sl, tpPct: tp, leverage: lev, stakePct: stake }, feeRoi(lev, 2), pval("SL_ROI_MAX", SL_ROI_MAX));
 }
 
 // (ledgerCapitalNow already xoa — dead code: cong thuc von duy most live in
