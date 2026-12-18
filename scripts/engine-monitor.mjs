@@ -49,19 +49,23 @@ const ago = (ms) => (ms < 90_000 ? `${Math.round(ms / 1000)}s` : ms < 5_400_000 
 async function tg(text) {
   if (ONCE) { console.log("[telegram suppressed --once]\n" + text); return true; }
   if (!ENV.TELEGRAM_BOT_TOKEN || !ENV.TELEGRAM_CHAT_ID) { log("telegram not configured"); return false; }
-  try {
-    const r = await fetch(`${TG_BASE}/bot${ENV.TELEGRAM_BOT_TOKEN}/sendMessage`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ chat_id: ENV.TELEGRAM_CHAT_ID, text, parse_mode: "HTML", disable_web_page_preview: true }),
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!r.ok) log(`telegram HTTP ${r.status}`);
-    return r.ok;
-  } catch (e) {
-    log(`telegram error ${e?.name || e}`);
-    return false;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const r = await fetch(`${TG_BASE}/bot${ENV.TELEGRAM_BOT_TOKEN}/sendMessage`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ chat_id: ENV.TELEGRAM_CHAT_ID, text, parse_mode: "HTML", disable_web_page_preview: true }),
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (r.ok) return true;
+      log(`telegram HTTP ${r.status} (attempt ${attempt})`);
+      if (r.status >= 400 && r.status < 500 && r.status !== 429) return false;
+    } catch (e) {
+      log(`telegram error ${e?.name || e}${e?.cause?.code ? " " + e.cause.code : ""} (attempt ${attempt})`);
+    }
+    await new Promise((res) => setTimeout(res, attempt * 10_000));
   }
+  return false;
 }
 
 function loadState() {
