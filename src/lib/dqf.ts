@@ -332,17 +332,24 @@ export function dqfDecide(
       hist: null,
     };
   }
-  const target = clampFloors({
+  // Owner's cfg panel floors are a hard LOWER bound: DQF may only tighten them,
+  // never step below (a DQF floor under cfg would be looser than the owner's threshold).
+  const atLeastCfg = (f: DqfFloors): DqfFloors => ({
+    minScore: Math.max(f.minScore, cfgFloors.minScore),
+    minAuc: Math.max(f.minAuc, cfgFloors.minAuc),
+    minAcc: Math.max(f.minAcc, cfgFloors.minAcc),
+  });
+  const target = atLeastCfg(clampFloors({
     minScore: tScore ? tScore.to : cfgFloors.minScore,
     minAuc: tAuc ? tAuc.to : cfgFloors.minAuc,
     minAcc: tAcc ? tAcc.to : cfgFloors.minAcc,
-  });
+  }));
   const current = clampFloors(prev.floors);
   const inCooldown = prev.lastChangeAt != null && now - prev.lastChangeAt < DQF_COOLDOWN_MIN * 60_000;
   const { floors, changed } = dqfStepToward(current, target);
   // cooldown running → KEEP current floors (no silent step without log);
   // only when cooldown ends and target differs, step 1 and log history
-  const eff = changed && !inCooldown ? floors : current;
+  const eff = atLeastCfg(changed && !inCooldown ? floors : current);
   const src: "dqf" | "cfg" = "dqf";
   const targetNote = [
     tScore ? `Score→${Math.round(tScore.to)} (${tScore.why})` : null,

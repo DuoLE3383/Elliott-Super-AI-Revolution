@@ -166,7 +166,7 @@ import {
   type SlPending,
 } from "./trade-mgmt";
 import { AGENT_PRESETS, type AgentId } from "./agent-presets";
-import { entryPriceDecision, slParamForEntry } from "./entry-funnel";
+import { applyLongEntryPenalties, entryPriceDecision, leverageAtrPct, ScanGateSkip, slParamForEntry } from "./entry-funnel";
 import { createCycleCoordinator } from "./cycle-coordinator";
 import { liquidationClampPnl } from "./liquidation";
 import { holdEngineLease } from "./engine-lease";
@@ -1931,6 +1931,11 @@ async function settlePendings(): Promise<void> {
   persistEngine();
 }
 
+// Candidates blocked by a post-selection gate during the current scan — the
+// next tick moves on to the next ranked candidate instead of re-selecting the
+// same blocked one forever (starvation). Reset on every new scan.
+const gateSkip = new ScanGateSkip();
+
 async function cycleTick(): Promise<void> {
   await settlePendings(); // MARK: settle pending old con sot (promote ngay, not doi)
   const { p, v } = eng();
@@ -2027,6 +2032,7 @@ async function cycleTick(): Promise<void> {
       }
     }
     cycleCoordinator.markScanConsumed(consumedScanAt);
+    gateSkip.sync(consumedScanAt);
     if (rows.length === 0) {
       v.lastCycleStatus = "Scan returned no candidates";
       return;
@@ -2041,6 +2047,8 @@ async function cycleTick(): Promise<void> {
       pval("NOISE_BAND", NOISE_BAND),
       fl.minScore,
       p.leverage, // EV gate (0.2.89) — dung don bay that of trade ke
+      // manual mode executes cfg SL/TP, so the EV gate must judge those levels
+      c.tpMode === "manual" ? { slPct: c.slPct, tpPct: c.tpPct } : null,
     );
     // walk the ranked candidates: regressed/cooldown-blocked combos are skipped,
     // then the chase guard rejects same-side re-entries until price has reversed
@@ -2070,24 +2078,30 @@ async function cycleTick(): Promise<void> {
       const wyUniverse = [...new Set([...p.pairs, ...(v.scan?.rows ?? []).map((r) => r.symbol)])];
       const kept: typeof cands = [];
       let wyBlocked = 0;
+      let penFloorBlocked = 0;
       for (const cand of cands) {
         if (cand.bias !== "LONG") { kept.push(cand); continue; }
         try {
           const wy = await wyckoffLongGate(cand.symbol, wyUniverse, cand.interval);
           const liq = await liquidShortGate(cand.symbol, wyUniverse, cand.interval).catch(() => ({ ok: false, reason: "liquid gate error - fail-open as fail" } as any));
           const xor = liquidXorDecision(wy.ok, liq.ok, "LONG", (wy as any).failOpen, (liq as any).failOpen);
-          if (!xor.approve) { wyBlocked++; (cand as any).score = Math.max(0, ((cand as any).score ?? 0) - 5); (cand as any).wyPenalty = true; }
-// Prob <60% huong ve lenh: avg +0.39, win 68.1% - phat -5, khong chan han de giu mau hoc
-          const probToward = cand.bias === "LONG" ? (cand as any).prob ?? 0.5 : 1 - ((cand as any).prob ?? 0.5);
-          if (probToward < 0.60) { (cand as any).score = Math.max(0, ((cand as any).score ?? 0) - 5); (cand as any).probPenalty = true; }
-          kept.push(cand);
+          // -5 when XOR rejects, -5 when prob toward the trade < 0.60 (avg +0.39, win 68.1%).
+          // Applied to a COPY (the shared scan row is never mutated, so the penalty does not
+          // compound every tick) and re-checked against the effective score floor.
+          const pen = applyLongEntryPenalties(cand, xor.approve, fl.minScore);
+          if (pen.wyPenalty) wyBlocked++;
+          if (pen.belowFloor) { penFloorBlocked++; continue; }
+          kept.push(pen.row);
         } catch { kept.push(cand); }
       }
-      if (wyBlocked > 0) console.log(`[engine] Wyckoff pre-filter (memory v0.3.50, C -5 penalty without exclusion) — excluded ${wyBlocked}/${cands.length} LONG candidates without Spring/SOS; ${kept.length} remain`);
+      if (wyBlocked > 0 || penFloorBlocked > 0) console.log(`[engine] Wyckoff pre-filter (C -5 penalty) — ${wyBlocked}/${cands.length} LONG candidates without Spring/SOS penalised; ${penFloorBlocked} fell below score floor ${fl.minScore} after penalties; ${kept.length} remain`);
       cands.splice(0, cands.length, ...kept);
     }
     const openKeys = new Set((st.opens ?? (st.open ? [st.open] : [])).filter((o) => !isFlashMethod(o.methodId)).map((o) => `${o.symbol}|${o.interval}`));
+    let gateSkipped = 0;
     for (const cand of cands) {
+      // already blocked by a post-selection gate during this scan → try the next one
+      if (gateSkip.has(cand.symbol, cand.interval, cand.bias)) { gateSkipped++; continue; }
       if (!liveVenueAllows(cand.symbol)) { venueBlocked++; continue; }
       if (openKeys.has(`${cand.symbol}|${cand.interval}`)) continue; // multi: combo nay da co lenh
       if (slCooldownLeft(mainTrades, cand.symbol, cand.interval, c.cooldownMin) !== 0) continue;
@@ -2136,6 +2150,7 @@ async function cycleTick(): Promise<void> {
         blocked.shortMin > 0 ? `short ${blocked.shortMin}` : "",
         blocked.ev > 0 ? `EV ${blocked.ev}` : "",
         venueBlocked > 0 ? `venue ${venueBlocked}` : "",
+        gateSkipped > 0 ? `entry-gate blocked this scan ${gateSkipped}` : "",
       ]
         .filter(Boolean)
         .join(" · ");
@@ -2165,6 +2180,10 @@ async function cycleTick(): Promise<void> {
       return;
     }
     v.lastCycleStatus = `${best.symbol} ${best.interval} passed the scan gate; applying entry filters`;
+    // every candidate-specific block below calls skipBest() before returning, so the
+    // next tick evaluates the next ranked candidate through the same gates
+    const skipKey = { symbol: best.symbol, interval: best.interval, side: best.bias };
+    const skipBest = (): void => gateSkip.add(skipKey.symbol, skipKey.interval, skipKey.side);
 
     // 2.2) live DYNAMIC levels at entry (tpMode "dyn") — pair × time × volume:
     // ATR%(pair·khung) × heat(TR 5 klines gan vs ATR) × vol(20 vs 100 klines), do
@@ -2194,8 +2213,20 @@ async function cycleTick(): Promise<void> {
     // + mui an toan thanh khoan (SL ≤ TP_LIQ_SAFE% duong toi liq — ap MOI mode,
     // manual only skip scale, not skip mui). R:R giu nguyen.
     // B 0.3.4 — dynamic lev rieng cho trade this (not dung p.leverage chung)
-    let tradeLev = clampLev(dynLeverage(best.score, c.minScore, live?.atrPct ?? entrySl));
-    console.log(`[engine] B 0.3.4 dynLev @ ${best.symbol} ${best.interval}: score ${best.score.toFixed(2)} · ATR ${(live?.atrPct ?? entrySl).toFixed(2)}% -> x${tradeLev}`);
+    // ATR input: live ATR (dyn), else ATR measured now for best.interval — never the
+    // SL% (manual SL 0.30% would pose as a calm 0.30% ATR and inflate leverage).
+    // No ATR known → lowest leverage. Score margin is measured from the effective floor.
+    let measuredAtr: number | null = null;
+    if (!live && c.tpMode !== "dyn") {
+      try {
+        measuredAtr = dynLevelsAtEntry(await fetchKlinesDirect(best.symbol, best.interval), coef, pval("RR_TP_RATIO", RR_TP_RATIO))?.atrPct ?? null;
+      } catch {
+        measuredAtr = null;
+      }
+    }
+    const levAtr = leverageAtrPct(live?.atrPct, measuredAtr);
+    let tradeLev = clampLev(levAtr != null ? dynLeverage(best.score, Math.max(c.minScore, fl.minScore), levAtr) : 1);
+    console.log(`[engine] B 0.3.4 dynLev @ ${best.symbol} ${best.interval}: score ${best.score.toFixed(2)} · ATR ${levAtr != null ? `${levAtr.toFixed(2)}%` : "unknown"} -> x${tradeLev}`);
     let levScale = c.tpMode === "manual" ? 1 : levNormScale(tradeLev);
     let adj = levAdjSlTp(entrySl, entryTp, levScale, tradeLev);
     let finalSl = adj.slPct;
@@ -2216,6 +2247,7 @@ async function cycleTick(): Promise<void> {
     if (c.tpMode !== "manual" && finalSl < atrNow * 0.8) {
       console.log(`[engine] B 0.3.4 noise_block ${best.symbol} ${best.interval} — SL ${finalSl.toFixed(2)}% < 0.8x ATR ${atrNow.toFixed(2)}% -> skip`);
       v.lastCycleStatus = `Noise filter blocked ${best.symbol} — SL is below 0.8x ATR`;
+      skipBest();
       return;
     }
     if (finalSl !== entrySl || finalTp !== entryTp) {
@@ -2237,6 +2269,7 @@ async function cycleTick(): Promise<void> {
         console.log(`[engine] EVOLUTION BLOCK ${best.symbol} ${best.interval} - ${evo.reason} | ${statsLine}`);
         v.lastCycleStatus = `EVOLUTION ${lv} BLOCK ${best.symbol} — ${evo.reason}`;
         if (tgReady() && !tgMuted("veto")) void tgSendMessage(msg, "HTML", { dedupeKey: `evo-block:${best.symbol}:${best.interval}:${evo.wrongCount}:${new Date().toISOString().slice(0, 10)}` });
+        skipBest();
         return;
       }
       if (evo.decision === "REQUIRE_CONFIRM") {
@@ -2255,6 +2288,7 @@ async function cycleTick(): Promise<void> {
           console.log(`[engine] BTC TREND BLOCK LONG ${best.symbol} ${best.interval} - BTC ${best.interval} trend_down`);
           v.lastCycleStatus = `BTC TREND BLOCK LONG ${best.symbol} — BTC ${best.interval} trend_down`;
           if (tgReady() && !tgMuted("veto")) void tgSendMessage(msg, "HTML", { dedupeKey: `btc-block:${best.symbol}:${best.interval}:${new Date().toISOString().slice(0, 10)}` });
+          skipBest();
           return;
         }
       } catch (e) { console.log(`[engine] BTC trend filter error ${best.symbol} - fail-open`, e); }
@@ -2275,6 +2309,7 @@ async function cycleTick(): Promise<void> {
         console.log(`[engine] INVERSE gate BLOCK LONG ${best.symbol} ${best.interval} - D pass: ${liq.reason}`);
         v.lastCycleStatus = `LONG ${best.symbol} blocked by inverse D gate`;
         v.lastGateBlock = { symbol: best.symbol, interval: best.interval, side: 'LONG', score: best.score, gate: 'D', gateName: 'Liquid', reason: liq.reason, at: Date.now() };
+        skipBest();
         return;
       }
       console.log(`[engine] INVERSE gate PASS LONG ${best.symbol} ${best.interval} - D fail / no signal: ${liq.reason} - sach, cho qua`);
@@ -2288,6 +2323,7 @@ async function cycleTick(): Promise<void> {
         console.log(`[engine] INVERSE gate BLOCK SHORT ${best.symbol} ${best.interval} - C pass: ${wy.reason}`);
         v.lastCycleStatus = `SHORT ${best.symbol} blocked by inverse C gate`;
         v.lastGateBlock = { symbol: best.symbol, interval: best.interval, side: 'SHORT', score: best.score, gate: 'C', gateName: 'Wyckoff', reason: wy.reason, at: Date.now() };
+        skipBest();
         return;
       }
       // C: failOpen = khong co data (klines 503/timeout) -> PASS (fail-open that). Khac voi "da check xong, thay Long" (ok=true, failOpen=false) -> BLOCK o tren.
@@ -2310,6 +2346,7 @@ async function cycleTick(): Promise<void> {
           console.log(`[engine] SL BLOCK SHORT ${best.symbol} ${best.interval} - SL need ${slNeed.toFixed(2)}% > param ${slParam.toFixed(2)}%`);
           v.lastCycleStatus = `SHORT ${best.symbol} blocked by SL need > param`;
           v.lastGateBlock = { symbol: best.symbol, interval: best.interval, side: 'SHORT', score: best.score, gate: 'SL', gateName: 'SL-param', reason: `SL need ${slNeed.toFixed(2)}% > param ${slParam.toFixed(2)}%`, at: Date.now() };
+          skipBest();
           return;
         }
       }
@@ -2353,6 +2390,7 @@ async function cycleTick(): Promise<void> {
       if (hard.length) {
         console.log(`[engine] HARD-LIMITS veto ${best.symbol} ${best.interval} — ${hard.join("; ")}`);
         v.lastCycleStatus = `${best.symbol} ${best.interval} blocked by hard risk limits: ${hard[0]}`;
+        skipBest();
         return;
       }
     }
@@ -2365,14 +2403,15 @@ async function cycleTick(): Promise<void> {
       {
         tradeLev,
         cGate: best.bias === "SHORT" ? "no_signal" : "not_applicable",
-        atrPct: live?.atrPct ?? atrNow,
-        noisePct: live?.atrPct ?? atrNow,
+        atrPct: levAtr ?? atrNow,
+        noisePct: levAtr ?? atrNow,
         slNeededPct: cSlNeedPct,
         slParamPct: cSlParamPct,
       },
     );
     if (vetoed) {
       v.lastCycleStatus = `${best.symbol} ${best.interval} filtered out by the LLM risk review`;
+      skipBest();
       return;
     }
 
@@ -2380,6 +2419,7 @@ async function cycleTick(): Promise<void> {
     const existing = await db.autoTrade.findFirst({ where: { status: "open", symbol: best.symbol, interval: best.interval, OR: [{ methodId: null }, { NOT: { methodId: { startsWith: "flash" } } }] } });
     if (existing) {
       v.lastCycleStatus = `${best.symbol} ${best.interval} already has an open position`;
+      skipBest();
       return;
     }
     // DUP-SIGNAL GUARD: DB is the source of truth (the in-memory trades cache can lag).
@@ -2404,6 +2444,7 @@ async function cycleTick(): Promise<void> {
         const ago = Math.round((Date.now() - new Date(dup.exitTime).getTime()) / 1000);
         console.info(`[engine] DUP-SIGNAL skip ${best.symbol} ${best.interval} ${dupSide} @ ${price} — same entry as trade closed ${ago}s ago`);
         v.lastCycleStatus = `Duplicate signal skipped: ${best.symbol} ${best.interval}`;
+        skipBest();
         return;
       }
     }

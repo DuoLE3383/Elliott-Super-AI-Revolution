@@ -29,3 +29,72 @@ export function entryPriceDecision(
 
   return { kind: "enter", entryPrice: marketPrice };
 }
+
+/**
+ * Per-scan record of candidates that a post-selection entry gate already
+ * blocked (SL need > param, inverse C/D, BTC trend, LLM veto, ...).
+ * Without it the engine re-selected the same top-ranked, blocked candidate
+ * every tick and never evaluated the next one. A blocked candidate stays
+ * skipped only until the next scan; every other candidate still has to pass
+ * every gate, so no gate is loosened.
+ */
+export class ScanGateSkip {
+  private scanAt = Number.NaN;
+  private keys = new Set<string>();
+
+  private static key(symbol: string, interval: string, side: string): string {
+    return `${symbol}|${interval}|${side}`;
+  }
+
+  /** Reset when a different scan is consumed. */
+  sync(scanAt: number): void {
+    if (scanAt !== this.scanAt) {
+      this.scanAt = scanAt;
+      this.keys = new Set();
+    }
+  }
+
+  add(symbol: string, interval: string, side: string): void {
+    this.keys.add(ScanGateSkip.key(symbol, interval, side));
+  }
+
+  has(symbol: string, interval: string, side: string): boolean {
+    return this.keys.has(ScanGateSkip.key(symbol, interval, side));
+  }
+
+  get size(): number {
+    return this.keys.size;
+  }
+}
+
+/**
+ * LONG pre-filter penalties (-5 when the Wyckoff/liquidity XOR rejects, -5
+ * when the probability toward the trade is below 0.60). Works on a COPY so the
+ * shared scan row is never mutated (the old in-place write compounded -5 on
+ * every 20 s tick). The penalised score is re-checked against the effective
+ * score floor, so a penalty can never let a row trade under the floor.
+ */
+export function applyLongEntryPenalties<T extends { score: number; prob: number }>(
+  cand: T,
+  xorApprove: boolean,
+  minScore: number,
+): { row: T; wyPenalty: boolean; probPenalty: boolean; belowFloor: boolean } {
+  const wyPenalty = !xorApprove;
+  const probToward = Number.isFinite(cand.prob) ? cand.prob : 0.5;
+  const probPenalty = probToward < 0.6;
+  const pen = (wyPenalty ? 5 : 0) + (probPenalty ? 5 : 0);
+  const row = pen > 0 ? { ...cand, score: Math.max(0, (cand.score ?? 0) - pen) } : cand;
+  return { row, wyPenalty, probPenalty, belowFloor: (row.score ?? 0) < minScore };
+}
+
+/**
+ * ATR% to feed dynLeverage. The live ATR (dyn mode) or a freshly measured ATR
+ * is used; the SL% is never used as a stand-in. null means "no ATR known" and
+ * the caller must fall back to the lowest leverage.
+ */
+export function leverageAtrPct(liveAtrPct?: number | null, measuredAtrPct?: number | null): number | null {
+  for (const v of [liveAtrPct, measuredAtrPct]) {
+    if (typeof v === "number" && Number.isFinite(v) && v > 0) return v;
+  }
+  return null;
+}

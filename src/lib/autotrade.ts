@@ -419,6 +419,9 @@ export function bestTradeableAvoid(
   minScore = 0,
   /** don bay cau hinh cho EV gate (0.2.89) — 0 = tat gate (test old dung 0) */
   lev = 0,
+  /** manual tpMode: the SL/TP that will actually be executed (cfg) — the EV gate
+   *  must judge these, not the scan row's train-time levels. null = use row levels. */
+  manualSlTp: { slPct: number; tpPct: number } | null = null,
 ): { best: ScanRow | null; allInCooldown: boolean; cands: ScanRow[]; regressedCount: number; blocked: GateBlocked } {
   // whaleFilter (default on) skips combos whose last closed candle is a full
   // whale bar (≥4σ volume) — entries opened into those get wicked out.
@@ -443,15 +446,19 @@ export function bestTradeableAvoid(
   // win voi 1−prob — gate must dung xac suat win of chinh phia trade.
   const evOf = (r: ScanRow, lev: number): number => {
     const pWin = r.bias === "SHORT" ? 1 - r.prob : r.prob;
-    return pWin * r.tpPct * lev - (1 - pWin) * r.slPct * lev - feeRoi(lev);
+    const tp = manualSlTp ? manualSlTp.tpPct : r.tpPct;
+    const sl = manualSlTp ? manualSlTp.slPct : r.slPct;
+    return pWin * tp * lev - (1 - pWin) * sl * lev - feeRoi(lev);
   };
   // 0.3.1 — phan loai cong truot DAU TIEN of tung dong (correct thu tu dieu kien
   // below) — tong blocked = so dong is loai, doi chieu 1-1 voi bang scan UI.
   const blocked: GateBlocked = { floor: 0, regress: 0, whale: 0, band: 0, shortMin: 0, ev: 0 };
   // HOT/WARM Combo (Fast Evolve) — tien hoa after each trade, not cho vong evolveRound
-  // HOT: closed>=3 + WR>=60% + net>0 + not loss 2 lien tiep -> gate rieng -5 / -0.02 / -3
-  // WARM: closed>=1 + WR>=50% -> gate rieng -2 score, not decrease AUC/ACC
-  // Van must qua regress / whale / noise / SHORT / EV nhu moi row different — HOT only noi san, not mien kiem
+  // HOT: closed>=3 + WR>=60% + net>0 + not loss 2 lien tiep
+  // WARM: closed>=1 + WR>=50%
+  // The tag is informational only: HOT/WARM rows face the SAME effective floors
+  // (minScore/minAuc/minAcc passed in) as every other row. The old -5/-0.02/-3 and
+  // -2 relaxations let rows trade under the owner's floors and are removed.
   const hotMap = new Map(comboStats(trades).map((c) => [`${c.symbol}|${c.interval}`, c]));
   const last2Lost = (sym: string, itv: string): boolean => {
     const closed = trades.filter((t) => t.symbol === sym && t.interval === itv && t.status === "closed");
@@ -461,9 +468,9 @@ export function bestTradeableAvoid(
     const c = hotMap.get(`${r.symbol}|${r.interval}`);
     if (!c) return { auc: minAuc, acc: minAcc, score: minScore, tag: "" };
     if (c.closed >= 3 && c.winRate >= 60 && c.netPnlPct > 0 && !last2Lost(r.symbol, r.interval))
-      return { auc: minAuc - 0.02, acc: minAcc - 3, score: minScore - 5, tag: "HOT" };
+      return { auc: minAuc, acc: minAcc, score: minScore, tag: "HOT" };
     if (c.closed >= 1 && c.winRate >= 50)
-      return { auc: minAuc, acc: minAcc, score: minScore - 2, tag: "WARM" };
+      return { auc: minAuc, acc: minAcc, score: minScore, tag: "WARM" };
     return { auc: minAuc, acc: minAcc, score: minScore, tag: "" };
   };
   const cands = rankRows(
@@ -498,7 +505,7 @@ export function bestTradeableAvoid(
   );
   const hotCount = cands.filter((r) => effGate(r).tag === "HOT").length;
   const warmCount = cands.filter((r) => effGate(r).tag === "WARM").length;
-  if (hotCount > 0 || warmCount > 0) console.log(`[engine] HOT/WARM — ${hotCount} HOT / ${warmCount} WARM combo passed relaxed gate (HOT -5/-0.02/-3, WARM -2)`);
+  if (hotCount > 0 || warmCount > 0) console.log(`[engine] HOT/WARM — ${hotCount} HOT / ${warmCount} WARM combo passed (same floors as all rows)`);
   const regressedCount = blocked.regress; // same ngu nghia: reach san but tut vs champion
   const free = cands.find((r) => slCooldownLeft(trades, r.symbol, r.interval, cooldownMin) === 0) ?? null;
   return { best: free, allInCooldown: free == null && cands.length > 0, cands, regressedCount, blocked };
