@@ -6,6 +6,7 @@
 // close = opposite side + reduceOnly.
 
 import { createHmac } from "crypto";
+import { assertLiveOrders } from "../live-orders-guard";
 import type { VenueAdapter, VenueBalance, VenueKeys, VenueOrderResult, VenueStatus, VenueSymbolFilter, VenueTestResult } from "./types";
 import { persistVenueTest, venueKeys, venueStatusOf, clearVenueKeys, saveVenueKeys } from "./keys";
 
@@ -16,6 +17,7 @@ const HOST = (): string => {
 const RECV_WINDOW = "10000";
 
 async function req(method: "GET" | "POST", path: string, query: Record<string, string> = {}, body: Record<string, unknown> = {}, timeoutMs = 12_000): Promise<{ ok: boolean; status: number; body: unknown }> {
+  assertLiveOrders(method, `bybit ${path}`);
   const eff = venueKeys("bybit");
   if (!eff) throw new Error("no-key");
   const ts = String(Date.now());

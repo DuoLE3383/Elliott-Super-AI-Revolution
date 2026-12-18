@@ -8,6 +8,7 @@
 // NOTE (phase 3): signing must be verified with real keys before enabling LIVE.
 
 import { createHmac } from "crypto";
+import { assertLiveOrders } from "../live-orders-guard";
 import type { VenueAdapter, VenueBalance, VenueKeys, VenueOrderResult, VenueStatus, VenueSymbolFilter, VenueTestResult } from "./types";
 import { persistVenueTest, venueKeys, venueStatusOf, clearVenueKeys, saveVenueKeys } from "./keys";
 
@@ -23,6 +24,7 @@ export function mexcSymbol(symbol: string): string | null {
 }
 
 async function req(method: "GET" | "POST", path: string, query: Record<string, string> = {}, body: Record<string, unknown> = {}, timeoutMs = 12_000): Promise<{ ok: boolean; status: number; body: unknown }> {
+  assertLiveOrders(method, `mexc ${path}`);
   const eff = venueKeys("mexc");
   if (!eff) throw new Error("no-key");
   const reqTime = String(Date.now());

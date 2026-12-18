@@ -19,6 +19,7 @@ import { effectiveKeys } from "./binance-keys";
 import { fetchKlinesDirect } from "./klines-direct";
 import { fmtPrice } from "./i18n";
 import { binanceNow } from "./binance-time";
+import { assertLiveOrders } from "./live-orders-guard";
 
 const TRADE_HOST = (): string => {
   const raw = (process.env.BINANCE_TRADE_HOST ?? "").trim().replace(/\/+$/, "");
@@ -41,6 +42,7 @@ const EXCH_TTL = 12 * 60 * 60_000;
 
 // LIVE-SL: DELETE allowed for cancel-all-open-orders
 async function signed(method: "GET" | "POST" | "DELETE", endpoint: string, params: Record<string, string> = {}, timeoutMs = 12_000): Promise<{ ok: boolean; status: number; body: unknown }> {
+  assertLiveOrders(method, `binance ${endpoint}`);
   const eff = effectiveKeys();
   if (!eff) throw new Error("no-key");
   // TIME-OFFSET — server-corrected timestamp (WSL2 clock drift → Binance -1021)

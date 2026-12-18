@@ -5,6 +5,7 @@
 // Net mode (no posSide): LONG = buy, SHORT = sell, close = opposite side + reduceOnly true.
 
 import { createHmac } from "crypto";
+import { assertLiveOrders } from "../live-orders-guard";
 import type { VenueAdapter, VenueBalance, VenueKeys, VenueOrderResult, VenueStatus, VenueSymbolFilter, VenueTestResult } from "./types";
 import { persistVenueTest, venueKeys, venueStatusOf, clearVenueKeys, saveVenueKeys } from "./keys";
 
@@ -20,6 +21,7 @@ export function okxInstId(symbol: string): string | null {
 }
 
 async function req(method: "GET" | "POST", path: string, query: Record<string, string> = {}, body: Record<string, unknown> = {}, timeoutMs = 12_000): Promise<{ ok: boolean; status: number; body: unknown }> {
+  assertLiveOrders(method, `okx ${path}`);
   const eff = venueKeys("okx");
   if (!eff) throw new Error("no-key");
   if (!eff.passphrase) throw new Error("no-passphrase");
