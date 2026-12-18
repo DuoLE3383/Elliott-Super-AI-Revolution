@@ -102,3 +102,9 @@ core.*
 *.csv
 .next-ai-feedback-preview/
 *.bak.*
+
+# export bundles / archives (may contain DB + env dumps)
+*.tgz
+*.tar.gz
+*.db.gz
+elliott-export*
