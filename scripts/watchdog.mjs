@@ -8,7 +8,10 @@ const LOG = path.join(ROOT, "watchdog.log");
 const HOME = process.env.HOME;
 const STALE_MS = 30 * 60_000;
 const ELLIOTT_EVERY_MS = 60_000;
+// Cheap liveness probe of the pool (GET /health/liveliness, no provider quota) every LLM_EVERY_MS;
+// a real chat completion (burns free-tier quota) at most every LLM_COMPLETION_EVERY_MS (>= 60 min).
 const LLM_EVERY_MS = Number(process.env.LLM_EVERY_MS || 600_000);
+const LLM_COMPLETION_EVERY_MS = Math.max(3600_000, Number(process.env.LLM_COMPLETION_EVERY_MS || 3600_000));
 const MAX_RESTARTS_PER_HOUR = 3;
 
 function readEnvFile(file) {
@@ -26,6 +29,7 @@ const POOL_KEY = POOL_ENV.LITELLM_MASTER_KEY || "";
 
 const state = {
   elliott: 0, pool: 0, llm: 0, llmLastDetail: "",
+  poolUp: true, lastCompletion: 0,
   restarts: { elliott: [], "api-pool": [] },
   alerted: {},
 };
@@ -40,7 +44,8 @@ async function alert(text) {
   const token = ENV.TELEGRAM_BOT_TOKEN, chat = ENV.TELEGRAM_CHAT_ID;
   if (!token || !chat) return;
   try {
-    await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+    const base = (ENV.TELEGRAM_API_BASE_URL || "https://api.telegram.org").replace(/\/+$/, "");
+    await fetch(`${base}/bot${token}/sendMessage`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ chat_id: chat, text }),
@@ -76,17 +81,24 @@ function restart(name, reason, extraEnv = {}) {
   alert(`🔁 Watchdog restarted ${name}: ${reason}`);
 }
 
+async function poolAuthProbe() {
+  try {
+    const r = await fetch("http://127.0.0.1:8888/v1/models", { headers: { Authorization: "Bearer " + POOL_KEY }, signal: AbortSignal.timeout(8000) });
+    return { code: r.status };
+  } catch (e) { return { code: e.name || "error" }; }
+}
+
 async function poolProbe() {
   try {
     const r = await fetch("http://127.0.0.1:8888/health/liveliness", { signal: AbortSignal.timeout(8000) });
-    return { ok: r.status < 500, code: r.status };
+    return { ok: r.ok, code: r.status }; // 429/4xx/5xx = not healthy
   } catch (e) { return { ok: false, code: e.name || "error" }; }
 }
 
 async function checkElliott() {
   let ok = false, reason = "", synced = 0;
   try {
-    const r = await fetch("http://localhost:3000/api/engine", { signal: AbortSignal.timeout(8000) });
+    const r = await fetch("http://localhost:3001/api/engine", { signal: AbortSignal.timeout(8000) });
     if (r.ok) { const j = await r.json(); synced = Number(j.syncedAt || 0); ok = true; }
     else reason = "HTTP " + r.status;
   } catch (e) { reason = "no response (" + (e.name || "error") + ")"; }
@@ -104,19 +116,47 @@ async function checkPool() {
   if (!p.ok && state.pool >= 2) { state.pool = 0; restart("api-pool", "pool not responding (" + p.code + ")"); }
 }
 
+async function checkLlm() {
+  // 1) Cheap liveness probe every tick; alert only when the up/down state changes.
+  const p = await poolProbe();
+  if (p.ok !== state.poolUp) {
+    state.poolUp = p.ok;
+    log(`pool liveliness: ${p.ok ? "UP" : "DOWN"} (${p.code})`);
+    alert(p.ok ? "✅ LLM pool (:8888) phản hồi lại." : `🔴 LLM pool (:8888) không phản hồi /health/liveliness (${p.code}). Risk Officer sẽ chặn giao dịch.`);
+  } else if (p.ok) {
+    log(`pool liveliness ok (${p.code})`);
+  }
+  if (!p.ok) return;
+  // 2) Real completion at most once per LLM_COMPLETION_EVERY_MS (free tiers are metered).
+  if (Date.now() - state.lastCompletion < LLM_COMPLETION_EVERY_MS) return;
+  state.lastCompletion = Date.now();
+  await checkRiskOfficer();
+}
+
 async function checkRiskOfficer() {
   let detail = "", ok = false;
   try {
-    const r = await fetch("http://localhost:3000/api/llm/test", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
-      signal: AbortSignal.timeout(150_000),
+    // Probe TRUC TIEP pool LLM (khong qua app :3001). Truoc day goi /api/llm/test cua app: khi proxy auth tra
+    // {"error":"unauthorized"} (401 cua APP, khong phai cua pool) watchdog hieu nham la key lech va restart vo han.
+    const r = await fetch("http://127.0.0.1:8888/v1/chat/completions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + POOL_KEY },
+      body: JSON.stringify({ model: ENV.LLM_MODEL || "risk-officer", messages: [{ role: "user", content: "ping" }], max_tokens: 5 }),
+      signal: AbortSignal.timeout(90_000),
     });
-    const j = await r.json().catch(() => ({}));
-    ok = !!j.ok;
-    detail = String(j.detail || j.error || "unknown");
-  } catch (e) { detail = "no response (" + (e.name || "error") + ")"; }
+    // Only a 2xx with choices counts as healthy; 429 (rate-limited / no quota) and timeouts are failures.
+    if (r.ok) {
+      const j = await r.json().catch(() => ({}));
+      ok = Array.isArray(j.choices) && j.choices.length > 0;
+      if (!ok) detail = "pool HTTP 200 without choices";
+    } else {
+      const t = await r.text().catch(() => "");
+      detail = `pool HTTP ${r.status}${r.status === 429 ? " (rate-limited/no quota)" : ""}: ` + t.slice(0, 200).replace(/\s+/g, " ");
+    }
+  } catch (e) { detail = e.name === "TimeoutError" ? "timeout (no completion in 90s)" : "no response (" + (e.name || "error") + ")"; }
 
   if (ok) {
+    log("Risk Officer completion ok");
     if (state.llm > 0) alert("✅ Risk Officer recovered.");
     state.llm = 0; state.llmLastDetail = "";
     return;
@@ -126,28 +166,33 @@ async function checkRiskOfficer() {
   state.llmLastDetail = detail;
 
   // 401 = wrong key on Elliott: resync the key from the pool env and restart immediately.
-  if (/401|unauthori/i.test(detail)) {
-    restart("elliott", "Risk Officer 401 (key mismatch) - resyncing LLM_API_KEY", {
-      LLM_API_KEY: POOL_KEY, OPENROUTER_API_KEY: POOL_ENV.OPENROUTER_API_KEY || "",
-    });
-    state.llm = 0;
+  if (/^pool HTTP 401\b/.test(detail)) {
+    // Chi restart khi THAT SU lech key app<->pool (pool chap nhan POOL_KEY, app dang giu key khac), va chi 1 lan.
+    // Truoc day restart lap vo han moi 10-20 phut du nguyen nhan la key nha cung cap upstream het han.
+    const auth = await poolAuthProbe();
+    const appKey = ENV.LLM_API_KEY || ENV.LLM_MASTER_KEY || "";
+    if (auth.code === 200 && POOL_KEY && appKey !== POOL_KEY && !state.keyResynced) {
+      state.keyResynced = true;
+      restart("elliott", "Risk Officer 401 (key mismatch) - resyncing LLM_API_KEY", {
+        LLM_API_KEY: POOL_KEY, OPENROUTER_API_KEY: POOL_ENV.OPENROUTER_API_KEY || "",
+      });
+      state.llm = 0;
+      return;
+    }
+    if (state.llm === 1) { // state change only (healthy -> failing)
+      alert(`⚠️ Risk Officer 401 nhung restart KHONG sua duoc (pool auth ${auth.code}, key app ${appKey && appKey === POOL_KEY ? "khop" : "lech/khong doc duoc"}). Nhieu kha nang key nha cung cap upstream het han/sai. Can kiem tra thu cong; KHONG tu restart nua.`);
+    }
     return;
   }
 
-  // 429 / timeout / other: check pool, restart it only if it is really dead.
-  const p = await poolProbe();
-  if (false) {
-    restart("api-pool", "Risk Officer error (" + detail + ") and pool probe failed (" + p.code + ")");
-    state.llm = 0;
-    return;
-  }
-  if (state.llm === 1 || state.llm % 5 === 0) {
+  // 429 / timeout / other: pool liveness is checked separately (checkLlm); alert on state change only.
+  if (state.llm === 1) {
     alert(`⚠️ Risk Officer error: ${detail}. Pool is up; providers may be rate-limited. Trading is blocked until LLM recovers.`);
   }
 }
 
 async function elliottTick() { try { await checkElliott(); } catch (e) { log("checkElliott error: " + e.message); } }
-async function llmTick() { try { await checkRiskOfficer(); } catch (e) { log("checkRiskOfficer error: " + e.message); } }
+async function llmTick() { try { await checkLlm(); } catch (e) { log("checkLlm error: " + e.message); } }
 
 log("watchdog started");
 setInterval(elliottTick, ELLIOTT_EVERY_MS);
