@@ -185,7 +185,9 @@ export function countsOf(dbOpen: number, exchangeOpen: number, openOrders: numbe
 
 export const ALERT_COOLDOWN_MS = 60 * 60_000;
 
-/** alert memory between runs: last known signature (null = unknown, e.g. fresh boot) */
+/** alert memory between runs. lastSig = the state last COMMUNICATED to the
+ *  channel (null = nothing yet since boot) — not merely the last observed one,
+ *  so a cooldown-suppressed change is retried instead of being lost. */
 export interface AlertState {
   lastSig: string | null;
   sentAt: Record<string, number>;
@@ -195,23 +197,44 @@ export function newAlertState(): AlertState {
   return { lastSig: null, sentAt: {} };
 }
 
-/** Decide whether this run should notify. Only on a STATE CHANGE (in-sync→diverged,
- *  diverged→in-sync, diff content changed); an identical diff is never re-sent
- *  within ALERT_COOLDOWN_MS. no-key/error never change state and never alert.
+export interface AlertDecision {
+  send: boolean;
+  sig: string;
+  recovered: boolean;
+  /** lastSig before this decision (for undoAlert when the send fails) */
+  prev: string | null;
+}
+
+/** Decide whether this run should notify. Only when the state differs from the
+ *  last one COMMUNICATED (in-sync→diverged, diverged→in-sync, diff content
+ *  changed); an identical diff is never re-sent within ALERT_COOLDOWN_MS. A change
+ *  suppressed by the cooldown is NOT recorded as communicated, so it is sent once
+ *  the cooldown passes (the channel never stays on a stale "in sync" while
+ *  diverged). no-key/error never change state and never alert.
  *  First run after boot: in-sync → silent; diverged → alert. Mutates `st`. */
-export function decideAlert(st: AlertState, r: ReconcileResult, now: number): { send: boolean; sig: string; recovered: boolean } {
-  if (r.status !== "in-sync" && r.status !== "diverged") return { send: false, sig: st.lastSig ?? "", recovered: false };
-  const sig = r.status === "in-sync" || !r.diff ? "" : diffSignature(r.diff);
+export function decideAlert(st: AlertState, r: ReconcileResult, now: number): AlertDecision {
   const prev = st.lastSig;
-  st.lastSig = sig;
-  if (prev === sig) return { send: false, sig, recovered: false };
-  if (prev === null && sig === "") return { send: false, sig, recovered: false };
+  if (r.status !== "in-sync" && r.status !== "diverged") return { send: false, sig: prev ?? "", recovered: false, prev };
+  const sig = r.status === "in-sync" || !r.diff ? "" : diffSignature(r.diff);
+  if (prev === sig) return { send: false, sig, recovered: false, prev };
+  if (prev === null && sig === "") {
+    st.lastSig = ""; // boot baseline: in sync, nothing to say
+    return { send: false, sig, recovered: false, prev };
+  }
   const recovered = sig === "" && prev !== null && prev !== "";
   const last = st.sentAt[sig];
-  if (last != null && now - last < ALERT_COOLDOWN_MS) return { send: false, sig, recovered };
+  if (last != null && now - last < ALERT_COOLDOWN_MS) return { send: false, sig, recovered, prev };
+  st.lastSig = sig;
   st.sentAt[sig] = now;
   for (const [k, t] of Object.entries(st.sentAt)) if (now - t > 24 * ALERT_COOLDOWN_MS) delete st.sentAt[k];
-  return { send: true, sig, recovered };
+  return { send: true, sig, recovered, prev };
+}
+
+/** the Telegram send failed → forget it, so the next run retries */
+export function undoAlert(st: AlertState, d: AlertDecision): void {
+  if (!d.send) return;
+  st.lastSig = d.prev;
+  delete st.sentAt[d.sig];
 }
 
 /** Telegram text for a CHANNEL others may read: symbols, sides and mismatch

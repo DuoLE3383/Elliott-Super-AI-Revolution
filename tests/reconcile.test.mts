@@ -11,6 +11,7 @@ import {
   newAlertState,
   reconcileMessage,
   setLastReconcile,
+  undoAlert,
   type ReconcileResult,
 } from "../src/lib/reconcile";
 
@@ -129,14 +130,31 @@ const syncR: ReconcileResult = { at: 0, status: "in-sync", counts: null, diff: d
   const rec = decideAlert(st, syncR, 5000);
   check("diverged → in-sync → recovery alert", rec.send === true && rec.recovered === true);
   check("flap back to an identical diff within cooldown → silent", decideAlert(st, changed, 6000).send === false);
-  check("no-key never alerts nor changes state", decideAlert(st, { at: 0, status: "no-key", counts: null, diff: null }, 7000).send === false && st.lastSig !== "");
-  check("error never alerts", decideAlert(st, { at: 0, status: "error", counts: null, diff: null }, 8000).send === false);
-  decideAlert(st, syncR, 9000); // recovery within cooldown of "" sent at 5000 → silent but state moves
+  check("suppressed change is not recorded as communicated", st.lastSig === "");
+  const before = st.lastSig;
+  check("no-key never alerts nor changes state", decideAlert(st, { at: 0, status: "no-key", counts: null, diff: null }, 7000).send === false && st.lastSig === before);
+  check("error never alerts nor changes state", decideAlert(st, { at: 0, status: "error", counts: null, diff: null }, 8000).send === false && st.lastSig === before);
   check("identical diff after cooldown → alert again", decideAlert(st, changed, 4000 + ALERT_COOLDOWN_MS + 1).send === true);
 }
 {
+  // regression: diverged A → recovered → A again within cooldown must NOT leave the
+  // channel showing "in sync" forever — it is sent once the cooldown passes.
   const st = newAlertState();
-  check("boot diverged → alert", decideAlert(st, divR(), 0).send === true);
+  const A = divR();
+  check("stale: A alerted", decideAlert(st, A, 0).send === true);
+  check("stale: recovery alerted", decideAlert(st, syncR, 1000).send === true);
+  check("stale: A again within cooldown → held", decideAlert(st, A, 2000).send === false);
+  check("stale: A persists, still within cooldown → held", decideAlert(st, A, 3000).send === false);
+  check("stale: A persists past cooldown → alerted", decideAlert(st, A, ALERT_COOLDOWN_MS + 1).send === true);
+  check("stale: then silent", decideAlert(st, A, ALERT_COOLDOWN_MS + 2).send === false);
+}
+{
+  const st = newAlertState();
+  const d1 = decideAlert(st, divR(), 0);
+  check("boot diverged → alert", d1.send === true);
+  undoAlert(st, d1); // telegram failed
+  check("undo restores state", st.lastSig === null && st.sentAt[d1.sig] === undefined);
+  check("failed send retried next run", decideAlert(st, divR(), 1000).send === true);
 }
 
 // ── snapshot view ──

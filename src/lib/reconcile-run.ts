@@ -14,6 +14,7 @@ import {
   newAlertState,
   reconcileMessage,
   setLastReconcile,
+  undoAlert,
   type AlertState,
   type ExchangeOrder,
   type ExchangePos,
@@ -56,10 +57,13 @@ export async function runReconcile(now = Date.now()): Promise<ReconcileResult> {
   return r;
 }
 
-const g = globalThis as { __elliotReconcileAlert?: AlertState };
+const g = globalThis as { __elliotReconcileAlert?: AlertState; __elliotReconcileBusy?: boolean };
 
 /** scheduled entry: check + Telegram on state change (60-min cooldown per identical diff). Never throws. */
 export async function runReconcileAndAlert(): Promise<ReconcileResult | null> {
+  // one check at a time — overlapping ticks would race the alert state
+  if (g.__elliotReconcileBusy) return null;
+  g.__elliotReconcileBusy = true;
   try {
     const r = await runReconcile();
     const st = (g.__elliotReconcileAlert ??= newAlertState());
@@ -69,10 +73,15 @@ export async function runReconcileAndAlert(): Promise<ReconcileResult | null> {
     if (d.send) {
       try {
         const { tgSendMessage } = await import("./telegram-store");
-        await tgSendMessage(reconcileMessage(r), undefined, {
+        const res = await tgSendMessage(reconcileMessage(r), undefined, {
           dedupeKey: `reconcile:${d.sig || "in-sync"}:${Math.floor(r.at / 3_600_000)}`,
         });
+        if (!res.ok) {
+          undoAlert(st, d); // not delivered → retry next run
+          console.warn(`[reconcile] telegram not sent: ${res.detail ?? "unknown"}`);
+        }
       } catch (e) {
+        undoAlert(st, d);
         console.warn(`[reconcile] telegram failed: ${e instanceof Error ? e.message : "unknown"}`);
       }
     }
@@ -80,5 +89,7 @@ export async function runReconcileAndAlert(): Promise<ReconcileResult | null> {
   } catch (e) {
     console.warn(`[reconcile] unexpected: ${e instanceof Error ? e.message : "unknown"}`);
     return null;
+  } finally {
+    g.__elliotReconcileBusy = false;
   }
 }
