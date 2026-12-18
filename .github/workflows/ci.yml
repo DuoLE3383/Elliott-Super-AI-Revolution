@@ -45,8 +45,25 @@ jobs:
       - name: Typecheck
         run: npx tsc --noEmit
 
+      # Each offline test runs on its own; a failure is reported as an annotation
+      # (readable through the public API without signing in to view logs).
       - name: Tests (offline)
-        run: npm run test:ci
+        run: |
+          set -uo pipefail
+          tests=$(node -e 'const s=require("./package.json").scripts["test:ci"];console.log((s.match(/tests\/[\w.-]+\.test\.mts/g)||[]).join(" "))')
+          failed=0
+          for t in $tests; do
+            echo "::group::$t"
+            if npx -y tsx "$t" > "$RUNNER_TEMP/out.log" 2>&1; then
+              cat "$RUNNER_TEMP/out.log"; echo "::endgroup::"
+            else
+              cat "$RUNNER_TEMP/out.log"; echo "::endgroup::"
+              msg=$(grep -aE 'FAIL|Error|assert' "$RUNNER_TEMP/out.log" | head -8 | tr '\n' ' ' | cut -c1-900)
+              echo "::error file=$t,title=test failed::${msg:-see log}"
+              failed=1
+            fi
+          done
+          exit $failed
 
   gitleaks:
     name: secret scan (gitleaks)

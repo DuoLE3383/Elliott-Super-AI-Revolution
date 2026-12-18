@@ -253,7 +253,9 @@ checkTrue("empty rejected", reportManualBug("   ").ok === false);
 const st = autodevStatus();
 checkTrue("status tracks the reported bug", Array.isArray(st.bugs) && st.bugs.some((b) => b.title.includes("boom in engine")));
 checkTrue("manual source flagged", st.bugs.some((b) => b.source === "manual"));
-checkTrue("status has daily cap", st.maxRunsPerDay === 3 && typeof st.enabled === "boolean" && st.enabled);
+// enabled follows the env kill switch: CI runs with AUTO_DEV=0, local runs usually without it.
+const autodevKilledByEnv = /^(0|false|off)$/i.test(process.env.AUTO_DEV ?? "");
+checkTrue("status has daily cap", st.maxRunsPerDay === 3 && typeof st.enabled === "boolean" && st.enabled === !autodevKilledByEnv);
 checkTrue("status has llm endpoint", typeof st.llm?.url === "string" && st.llm.url.length > 0);
 checkTrue("status counts the open manual bug", st.openCount >= 1);
 
