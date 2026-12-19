@@ -23,6 +23,8 @@ import { stake as stakeFromWallet, settle as settleToWallet, getWallet } from ".
 import { HARD_MAX_STAKE_PCT, hardLev } from "./hard-limits";
 import { liquidationClampPnl } from "./liquidation";
 import { fetchKlinesDirect } from "./klines-direct";
+import { markPriceOf } from "./engine-prices";
+import { closedCandles, stopReached } from "./vulcan-guards";
 import { feeRoi, pval, VUL_ATR_STOP_MULT, VUL_VOL_FACTOR } from "./params";
 import { readWallet } from "./autostate";
 import { bookAOn } from "./books-flags";
@@ -165,14 +167,20 @@ async function vulcanChainHead(): Promise<number> {
 }
 
 async function vulcanSymbolTick(symbol: string, lastCandleT: Map<string, number>): Promise<void> {
-  const kl = await fetchKlinesDirect(symbol, "15m", 130);
+  const kl = closedCandles(await fetchKlinesDirect(symbol, "15m", 130), 900_000, Date.now());
   if (kl.length < 40) return; // not yet du klines cho Donchian 20 + startup
   const lastT = kl[kl.length - 1].t;
-  if (lastCandleT.get(symbol) === lastT) return; // klines already xu ly roi
-  lastCandleT.set(symbol, lastT);
+  const newCandle = lastCandleT.get(symbol) !== lastT;
 
   const openRow = await db.vulcanBook.findFirst({ where: { status: "open" } }); // mot vi the toan cuc book A
   const isOpenForSymbol = openRow?.symbol === symbol;
+  // the stop is watched on the live price every tick; candles drive signals and trailing
+  const live = openRow && isOpenForSymbol ? await markPriceOf(symbol) : 0;
+  const stopNow = !!openRow && isOpenForSymbol && stopReached(openRow.side === "SHORT" ? "SHORT" : "LONG", live, openRow.stopPrice);
+  // a candle that closed before the entry says nothing about this position
+  const usable = newCandle && !(openRow && isOpenForSymbol && lastT + 900_000 <= openRow.entryTime.getTime());
+  if (!stopNow && !usable) return;
+  if (usable) lastCandleT.set(symbol, lastT);
   const now = Date.now();
 
   const open: VulcanOpenState | null =
@@ -188,7 +196,15 @@ async function vulcanSymbolTick(symbol: string, lastCandleT: Map<string, number>
         }
       : null;
 
-  const decision = decideVulcanLive(kl as Candle[], open, vulcanLiveParams());
+  const decision: ReturnType<typeof decideVulcanLive> = stopNow && open
+    ? {
+        action: {
+          kind: "close",
+          price: live,
+          exitKind: (open.side === "LONG" ? open.stopPrice > open.entry : open.stopPrice < open.entry) ? "trail" : "sl",
+        },
+      }
+    : decideVulcanLive(kl as Candle[], open, vulcanLiveParams());
   const action = decision.action;
 
   if (action.kind === "close" && openRow && open) {
