@@ -35,6 +35,8 @@ import { stake as stakeFromWallet, settle as settleToWallet } from "./staking";
 import { hardStake } from "./hard-limits";
 import { liquidationClampPnl } from "./liquidation";
 import { fetchKlinesDirect } from "./klines-direct";
+import { markPriceOf } from "./engine-prices";
+import { wyckoffEntryBlock } from "./wyckoff-guards";
 import { feeRoi, pval } from "./params";
 import {
   WYC_BIAS200_MAX,
@@ -591,7 +593,12 @@ async function wyckoffTick(): Promise<void> {
       }
 
       if (exitKind) {
-        const price = d[d.length - 1].c;
+        // fill at the live price: the last daily close can be a day old, older than the entry
+        const price = await markPriceOf(openRow.symbol);
+        if (!(price > 0)) {
+          logStatus(`exit ${openRow.symbol} waiting for a live price (${exitKind})`);
+          return;
+        }
         const raw = (price - openRow.entryPrice) / openRow.entryPrice;
         const movePct = Math.round(raw * 100 * 100) / 100;
         // L4 fix — clamp -100% thanh ly (dong bo helper chung voi book A/B/D)
@@ -693,12 +700,41 @@ async function wyckoffTick(): Promise<void> {
   // chuan hoa: sos/evr ratio giu nguyen, spring×10, tp×10 (same thang ~0–10)
   const norm = (t: WyTrigger): number => (t.kind === "spring" ? t.score * 10 : t.kind === "trend_pullback" ? t.score * 10 : t.score);
   candidates.sort((a, b) => norm(b.trig) - norm(a.trig));
-  const pick = candidates[0];
+  let chosen: { pick: (typeof candidates)[number]; price: number } | null = null;
+  for (const c of candidates) {
+    const sig = dailies.get(c.sym + ":" + c.tf)!;
+    const day = dailies.get(c.sym + ":1d") ?? sig;
+    const price = await markPriceOf(c.sym);
+    const { stop: exitStop } = wyckoffStopPrice(day, {
+      accumLow: Math.min(...sig.slice(-60).map((k) => k.l)),
+      stopPrice: 0,
+      stopKind: "accum",
+      peak: Math.max(...sig.slice(-10).map((k) => k.h)),
+      trailArmed: false,
+    });
+    const last = await db.wyckoffBook.findFirst({ where: { symbol: c.sym, status: "closed" }, orderBy: { exitTime: "desc" } });
+    const tfMs = c.tf === "1h" ? 3600_000 : c.tf === "4h" ? 4 * 3600_000 : DAY_MS;
+    const blocked = wyckoffEntryBlock({
+      price,
+      stop: exitStop,
+      signalCloseMs: sig[sig.length - 1].t + tfMs,
+      lastExitMs: last?.exitTime ? new Date(last.exitTime).getTime() : 0,
+    });
+    if (!blocked) {
+      chosen = { pick: c, price };
+      break;
+    }
+  }
+  if (!chosen) {
+    logStatus(`funnel C: ${candidates.length} candidates, none can be opened (stop above price, repeat signal or no price)`);
+    return;
+  }
+  const pick = chosen.pick;
   const d = dailies.get(pick.sym + ":" + pick.tf)!;
   const head = await wyckoffChainHead();      const S = await stakeFromWallet(hardStake(pval("WYC_STAKE_PCT", WYC_STAKE_PCT))); // SINGLE LEDGER: mo tru stake
   // H2 — create fail then hoan stake; created tao in try ben below
 
-  const entry = d[d.length - 1].c;
+  const entry = chosen.price;
   const accumLow = Math.min(...d.slice(-60).map((k) => k.l));
   const { stop } = wyckoffStopPrice(d, {
     accumLow,
